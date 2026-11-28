@@ -621,7 +621,7 @@ void PluginCatalogActivity::collectMissing(std::vector<Item>& pending, std::vect
     const std::string dest = bookDestPath(item);
     if (dest.empty()) continue;
     if (Storage.exists(dest.c_str())) {
-      noteSavedTime(dest, item.saved);
+      noteListing(dest, item.saved, item.title);
       continue;
     }
     // Read on this device already: its archive request may still be queued,
@@ -635,8 +635,8 @@ void PluginCatalogActivity::collectMissing(std::vector<Item>& pending, std::vect
   }
 }
 
-void PluginCatalogActivity::noteSavedTime(const std::string& bookPath, const uint32_t saved) {
-  if (saved == 0) return;
+void PluginCatalogActivity::noteListing(const std::string& bookPath, const uint32_t saved, const std::string& title) {
+  if (saved == 0 && title.empty()) return;
   const std::string sidecarPath = bookPath + ".meta.json";
   std::string raw;
   JsonDocument meta;
@@ -644,8 +644,11 @@ void PluginCatalogActivity::noteSavedTime(const std::string& bookPath, const uin
       deserializeJson(meta, raw) != DeserializationError::Ok || !meta.is<JsonObject>()) {
     return;  // not from this catalog: leave it alone
   }
-  if ((meta[ArticlesActivity::SAVED_KEY] | 0U) == saved) return;
-  meta[ArticlesActivity::SAVED_KEY] = saved;
+  const bool savedCurrent = saved == 0 || (meta[ArticlesActivity::SAVED_KEY] | 0U) == saved;
+  const bool titleCurrent = title.empty() || title == (meta[ArticlesActivity::TITLE_KEY] | "");
+  if (savedCurrent && titleCurrent) return;
+  if (saved != 0) meta[ArticlesActivity::SAVED_KEY] = saved;
+  if (!title.empty()) meta[ArticlesActivity::TITLE_KEY] = title;
   String out;
   serializeJson(meta, out);
   if (!Storage.writeFile(sidecarPath.c_str(), out)) LOG_ERR("PCAT", "Sidecar write failed: %s", sidecarPath.c_str());
@@ -1715,6 +1718,15 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBook(const Item& it
         JsonDocument meta;
         if (deserializeJson(meta, body) == DeserializationError::Ok && meta.is<JsonObject>()) {
           meta["catalog_author"] = item.author;
+          body.clear();
+          serializeJson(meta, body);
+        }
+      }
+      // The title as listed: the file name cannot hold "?", ":" and the like.
+      if (!item.title.empty()) {
+        JsonDocument meta;
+        if (deserializeJson(meta, body) == DeserializationError::Ok && meta.is<JsonObject>()) {
+          meta[ArticlesActivity::TITLE_KEY] = item.title;
           body.clear();
           serializeJson(meta, body);
         }

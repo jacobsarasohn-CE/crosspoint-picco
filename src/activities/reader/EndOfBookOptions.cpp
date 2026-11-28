@@ -68,7 +68,7 @@ void EndOfBookOptions::buildRowItems() {
   }
   for (const auto& name : names) {
     if (rowCount >= MAX_ROWS) break;
-    rowLabels[rowCount] = displayName(name);
+    rowLabels[rowCount] = archiveRow ? ArticlesActivity::titleFor(folder + "/" + name) : displayName(name);
     fui::ListItem item;
     item.label = rowLabels[rowCount].c_str();
     // An article's suggestions sit under the archive row, so the heading that

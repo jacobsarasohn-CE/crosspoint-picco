@@ -42,6 +42,11 @@ time Instapaper says the article was saved). Articles downloaded before those
 keys existed get `catalog_minutes` filled in the first time the list loads and
 `catalog_saved` at the next sync.
 
+The list shows each article's real title from `catalog_title`, which Sync
+copies from Instapaper for new downloads and for articles already on the
+device. A file name cannot hold "?" or ":", so until a sync has recorded the
+title the list falls back to the file name, where those show as "_".
+
 **The list.** `ArticlesActivity` reads the folder, each sidecar and each saved
 reading position when it opens. It needs no network. Started articles sort
 first, newest first. The unread follow in the order the **Sort** row shows:

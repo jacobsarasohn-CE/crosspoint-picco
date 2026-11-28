@@ -62,7 +62,7 @@ std::string shortDate(const time_t when) {
 // was saved.
 // The minutes are measured once and stored there, so later visits read one
 // small file per article.
-std::string articleSubtitle(const std::string& bookPath, uint32_t& saved) {
+std::string articleSubtitle(const std::string& bookPath, uint32_t& saved, std::string& title) {
   const std::string sidecarPath = bookPath + ".meta.json";
   std::string raw;
   JsonDocument doc;
@@ -71,6 +71,9 @@ std::string articleSubtitle(const std::string& bookPath, uint32_t& saved) {
   std::string subtitle = haveSidecar ? std::string(doc["catalog_author"] | "") : std::string();
   int minutes = haveSidecar ? (doc["catalog_minutes"] | 0) : 0;
   saved = haveSidecar ? (doc[ArticlesActivity::SAVED_KEY] | 0U) : 0U;
+  if (haveSidecar) {
+    if (const char* listed = doc[ArticlesActivity::TITLE_KEY] | ""; listed[0] != '\0') title = listed;
+  }
   if (minutes <= 0) {
     minutes = ArticlesActivity::readingMinutes(bookPath);
     if (minutes > 0 && haveSidecar) {
@@ -171,6 +174,19 @@ std::vector<ArticlesActivity::Article> ArticlesActivity::scan() {
   return articles;
 }
 
+std::string ArticlesActivity::titleFor(const std::string& bookPath) {
+  std::string raw;
+  JsonDocument doc;
+  if (Storage.readFileToString("ART", bookPath + ".meta.json", SIDECAR_CAP, raw) &&
+      deserializeJson(doc, raw) == DeserializationError::Ok) {
+    if (const char* listed = doc[TITLE_KEY] | ""; listed[0] != '\0') return listed;
+  }
+  const size_t slash = bookPath.rfind('/');
+  const std::string file = slash == std::string::npos ? bookPath : bookPath.substr(slash + 1);
+  const size_t dot = file.rfind('.');
+  return dot == std::string::npos ? file : file.substr(0, dot);
+}
+
 bool ArticlesActivity::savedOldestFirst() {
   std::string raw;
   JsonDocument doc;
@@ -202,7 +218,7 @@ void ArticlesActivity::loadArticles() {
   for (auto& article : articles) {
     const size_t dot = article.file.rfind('.');
     article.title = dot == std::string::npos ? article.file : article.file.substr(0, dot);
-    article.subtitle = articleSubtitle(std::string(DIR) + "/" + article.file, article.saved);
+    article.subtitle = articleSubtitle(std::string(DIR) + "/" + article.file, article.saved, article.title);
   }
   // A queue past the cap keeps its newest.
   if (articles.size() > MAX_ARTICLES) {

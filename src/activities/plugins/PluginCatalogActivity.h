@@ -160,7 +160,8 @@ class PluginCatalogActivity final : public CatalogActivity {
   // rest, and note every listed id.
   void collectMissing(std::vector<Item>& pending, std::vector<std::string>& listedIds, size_t& moreMissing);
   // Keep a book's sidecar in step with the time the service says it was saved.
-  static void noteSavedTime(const std::string& bookPath, uint32_t saved);
+  // and its listed title.
+  static void noteListing(const std::string& bookPath, uint32_t saved, const std::string& title);
   // Move this catalog's books whose id left the list to the Read folder.
   size_t archiveUnlisted(const std::vector<std::string>& listedIds);
   // On-SD path downloadBook() would give this item; "" when it has none.

@@ -27,6 +27,9 @@ class ArticlesActivity final : public UiListActivity {
   // and the sidecar key Sync copies it to.
   static constexpr const char* SAVED_FIELD = "time";
   static constexpr const char* SAVED_KEY = "catalog_saved";
+  // The sidecar key Sync copies the listed title to. The file name stands in
+  // until a sync has recorded it.
+  static constexpr const char* TITLE_KEY = "catalog_title";
 
   // True when the plugin is installed or its folder already holds articles.
   static bool available();
@@ -36,6 +39,9 @@ class ArticlesActivity final : public UiListActivity {
   // when it has no article body.
   static int readingMinutes(const std::string& bookPath);
 
+  // The title to show for an article: the listed one, else its file name
+  // without the extension.
+  static std::string titleFor(const std::string& bookPath);
   // File names of the first articles in the list's order, the one at
   // currentPath left out. Reads every sidecar, so it takes a moment.
   static std::vector<std::string> upNext(const std::string& currentPath, size_t max);

@@ -557,7 +557,7 @@ void HomeActivity::render(RenderLock&&) {
   std::vector<const char*> menuItems = {hasArticles ? "Articles" : tr(STR_BROWSE_FILES), tr(STR_LIBRARY),
                                         tr(STR_FILE_TRANSFER),
                                         tr(STR_SETTINGS_TITLE)};
-  std::vector<UIIcon> menuIcons = {Folder, Library, Transfer, Settings};
+  std::vector<UIIcon> menuIcons = {hasArticles ? Newspaper : Folder, Library, Transfer, Settings};
 
   if (slotItem() != HomeMenuItem::NONE) {
     menuItems.insert(menuItems.begin() + 2, hasPlugins ? tr(STR_PLUGINS) : tr(STR_OPDS_BROWSER));

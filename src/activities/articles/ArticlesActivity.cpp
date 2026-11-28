@@ -20,6 +20,8 @@
 #include "activities/reader/ReadFolder.h"
 #include "components/UITheme.h"
 #include "components/icons/archive24.h"
+#include "components/icons/listIcons.h"
+#include "components/icons/sort24.h"
 #include "util/BookProgress.h"
 #include "util/PluginEvents.h"
 
@@ -208,7 +210,9 @@ void ArticlesActivity::buildRows() {
   rows.front().label = "Sync";
   rows.front().subtitle = syncSubtitle.c_str();
   rows.front().bold = true;
+  rows.front().icon = fui::bitmapFromIcon(icon_refresh_cw_24);
   rows[1].label = "Sort";
+  rows[1].icon = fui::bitmapFromIcon(icon_sort_24);
   rows[1].value = oldestFirst ? "Oldest first" : "Newest first";
   bool unreadHeadingPlaced = false;
   for (size_t i = 0; i < articles.size(); ++i) {

@@ -103,12 +103,15 @@ book moves to the Read folder, then the firmware emits the same event with
 both percentages at 100. Events queue on the SD card and are sent the next
 time the device is online.
 
-The screen after an article's last page leads with **Archive this article**.
+The screen after an article's last page is titled "End of article" and leads
+with **Archive this article**.
 It moves the book to the Read folder as the reader closes, whatever the
 "move finished books" setting says, and returns to the Articles list. Leaving
 from that screen already tells the plugin the article was finished. Under it
-sit the stock suggestions and **Back to Articles**, which leaves the file in
-the list.
+sit up to three suggestions and **Back to Articles**, which leaves the file in
+the list. The suggestions are the top of the Articles list in its current
+order (`ArticlesActivity::upNext`); stock CrossPoint offers the next files by
+name.
 
 **Restarts.** CrossPoint restarts the chip after a catalog's Wi-Fi session to
 defragment the heap, and stock code always lands on Home. `exitTarget` picks

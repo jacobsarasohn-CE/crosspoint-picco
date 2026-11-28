@@ -36,9 +36,11 @@ void EndOfBookOptions::loadOnce(const std::string& currentBookPath) {
     return;
   }
   folder = FsHelpers::extractFolderPath(currentBookPath);
-  names = NextBookFinder::findNextBooks(currentBookPath, MAX_SUGGESTIONS);
-  selector.store(0, std::memory_order_relaxed);
   archiveRow = ArticlesActivity::isArticle(currentBookPath);
+  // An article is followed by the top of the Articles list, in its order.
+  names = archiveRow ? ArticlesActivity::upNext(currentBookPath, MAX_SUGGESTIONS)
+                     : NextBookFinder::findNextBooks(currentBookPath, MAX_SUGGESTIONS);
+  selector.store(0, std::memory_order_relaxed);
   if (!names.empty() || archiveRow) {
     // One-time app setup on the render task, before the first render/route.
     resetUi();
@@ -213,7 +215,8 @@ void EndOfBookOptions::render(GfxRenderer& renderer, const MappedInputManager& i
   const int titleY = safe.y + safe.height / 8;
   const int subtitleY = titleY + renderer.getLineHeight(UI_12_FONT_ID) + metrics.verticalSpacing;
 
-  UITheme::drawCenteredText(renderer, safe, UI_12_FONT_ID, titleY, tr(STR_END_OF_BOOK), true, EpdFontFamily::BOLD);
+  UITheme::drawCenteredText(renderer, safe, UI_12_FONT_ID, titleY, archiveRow ? "End of article" : tr(STR_END_OF_BOOK),
+                            true, EpdFontFamily::BOLD);
   if (!archiveRow) {
     UITheme::drawCenteredText(renderer, safe, UI_10_FONT_ID, subtitleY, tr(STR_EOB_CONTINUE_WITH));
   }

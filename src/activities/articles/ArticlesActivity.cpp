@@ -141,10 +141,10 @@ int ArticlesActivity::readingMinutes(const std::string& bookPath) {
 ArticlesActivity::ArticlesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
     : UiListActivity("Articles", renderer, mappedInput) {}
 
-void ArticlesActivity::loadArticles() {
-  articles.clear();
+std::vector<ArticlesActivity::Article> ArticlesActivity::scan() {
+  std::vector<Article> articles;
   auto root = Storage.open(DIR);
-  if (!root || !root.isDirectory()) return;
+  if (!root || !root.isDirectory()) return articles;
 
   char name[NAME_BUFFER_SIZE];
   root.rewindDirectory();
@@ -168,6 +168,37 @@ void ArticlesActivity::loadArticles() {
       article.progress = buf;
     }
   }
+  return articles;
+}
+
+bool ArticlesActivity::savedOldestFirst() {
+  std::string raw;
+  JsonDocument doc;
+  return Storage.readFileToString("ART", SORT_STATE, 64, raw) && deserializeJson(doc, raw) == DeserializationError::Ok &&
+         (doc["oldest"] | false);
+}
+
+std::vector<std::string> ArticlesActivity::upNext(const std::string& currentPath, const size_t max) {
+  std::vector<Article> queue = scan();
+  for (auto& article : queue) {
+    std::string raw;
+    JsonDocument doc;
+    if (Storage.readFileToString("ART", std::string(DIR) + "/" + article.file + ".meta.json", SIDECAR_CAP, raw) &&
+        deserializeJson(doc, raw) == DeserializationError::Ok) {
+      article.saved = doc[SAVED_KEY] | 0U;
+    }
+  }
+  sortQueue(queue, savedOldestFirst());
+  std::vector<std::string> names;
+  for (const auto& article : queue) {
+    if (names.size() >= max) break;
+    if (std::string(DIR) + "/" + article.file != currentPath) names.push_back(article.file);
+  }
+  return names;
+}
+
+void ArticlesActivity::loadArticles() {
+  articles = scan();
   for (auto& article : articles) {
     const size_t dot = article.file.rfind('.');
     article.title = dot == std::string::npos ? article.file : article.file.substr(0, dot);
@@ -175,19 +206,18 @@ void ArticlesActivity::loadArticles() {
   }
   // A queue past the cap keeps its newest.
   if (articles.size() > MAX_ARTICLES) {
-    const bool chosen = oldestFirst;
-    oldestFirst = false;
-    sortArticles();
+    sortQueue(articles, false);
     articles.resize(MAX_ARTICLES);
-    oldestFirst = chosen;
   }
   sortArticles();
 }
 
+void ArticlesActivity::sortArticles() { sortQueue(articles, oldestFirst); }
+
 // Started articles first, newest first. Then the unread by when they were
 // saved, in the chosen direction. An article no sync has dated yet sorts as
 // the oldest, by its file date.
-void ArticlesActivity::sortArticles() {
+void ArticlesActivity::sortQueue(std::vector<Article>& articles, const bool oldestFirst) {
   const auto newer = [](const Article& a, const Article& b) {
     if (a.saved != b.saved) return a.saved > b.saved;
     return a.modified > b.modified;
@@ -242,12 +272,7 @@ void ArticlesActivity::onEnter() {
     RenderLock lock;
     GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
   }
-  {
-    std::string raw;
-    JsonDocument doc;
-    oldestFirst = Storage.readFileToString("ART", SORT_STATE, 64, raw) &&
-                  deserializeJson(doc, raw) == DeserializationError::Ok && (doc["oldest"] | false);
-  }
+  oldestFirst = savedOldestFirst();
   loadArticles();
   buildRows();
   quietSelection = std::min(rememberedSelection, listCount() - 1);

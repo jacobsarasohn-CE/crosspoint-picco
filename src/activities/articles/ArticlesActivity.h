@@ -35,6 +35,10 @@ class ArticlesActivity final : public UiListActivity {
   // when it has no article body.
   static int readingMinutes(const std::string& bookPath);
 
+  // File names of the first articles in the list's order, the one at
+  // currentPath left out. Reads every sidecar, so it takes a moment.
+  static std::vector<std::string> upNext(const std::string& currentPath, size_t max);
+
   explicit ArticlesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
 
   void onEnter() override;
@@ -88,6 +92,11 @@ class ArticlesActivity final : public UiListActivity {
   static void onPageEvent(const freeink::ui::ActionEvent& event, void* user);
 #endif
 
+  // Every article in the folder with its file date and reading progress.
+  static std::vector<Article> scan();
+  static void sortQueue(std::vector<Article>& articles, bool oldestFirst);
+  // The order the Sort row was left on.
+  static bool savedOldestFirst();
   void loadArticles();
   void sortArticles();
   void toggleSort();

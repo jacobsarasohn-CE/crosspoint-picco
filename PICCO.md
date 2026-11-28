@@ -44,6 +44,11 @@ batches of ten can land out of order, so an article no sync has dated yet
 sorts as the oldest. The selected row is kept
 in a file-level variable so returning from an article lands on the same row.
 
+**Pages.** A swipe up from the bottom edge of the Picco goes Home, so the list
+has **Previous** and **Next** buttons under it. A tap scrolls by the number of
+rows the last draw fitted, the same step an up or down swipe takes. Previous
+is left out on the first page.
+
 **Reading time.** `ArticlesActivity::readingMinutes` reads the uncompressed
 size of `OEBPS/article.xhtml` from the EPUB and divides by 1500 bytes a minute
 (about 230 words a minute at 6.5 bytes a word, measured on converter output).
@@ -137,6 +142,7 @@ There are no automated tests for these changes. Check on the device:
    After one sync, tapping Sort flips the unread between newest and oldest
    saved, and the choice survives a restart.
 3. Tapping an article opens it; leaving it returns to the same row.
+   Next and Previous under the list turn its pages.
 4. Sync connects, shows `n / 10`, ends on "Sync complete", and a tap returns
    to Articles with the new rows.
 5. Swiping a row shows the archive box; tapping it removes the row, and the

@@ -204,6 +204,10 @@ void ArticlesActivity::buildRows() {
 
 void ArticlesActivity::onEnter() {
   UiListActivity::onEnter();
+#if FREEINK_CAP_TOUCH
+  app.on(ACTION_PAGE_PREVIOUS, &ArticlesActivity::onPageEvent, this);
+  app.on(ACTION_PAGE_NEXT, &ArticlesActivity::onPageEvent, this);
+#endif
   // Reading each sidecar and progress file takes a moment on a long queue.
   {
     RenderLock lock;
@@ -229,8 +233,13 @@ void ArticlesActivity::onExit() {
 
 void ArticlesActivity::buildScreen(UiScreen& screen) {
   const auto& metrics = UITheme::getInstance().getMetrics();
-  screen.setContentMarginFromScreen(fui::Insets{static_cast<int16_t>(metrics.topPadding + metrics.headerHeight), 0,
-                                                static_cast<int16_t>(metrics.buttonHintsHeight), 0});
+#if FREEINK_CAP_TOUCH
+  const int16_t bottomMargin = PAGER_HEIGHT + 2 * PAGER_GAP;
+#else
+  const int16_t bottomMargin = static_cast<int16_t>(metrics.buttonHintsHeight);
+#endif
+  screen.setContentMarginFromScreen(
+      fui::Insets{static_cast<int16_t>(metrics.topPadding + metrics.headerHeight), 0, bottomMargin, 0});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
 
   fui::ListProps props;
@@ -252,7 +261,41 @@ void ArticlesActivity::buildScreen(UiScreen& screen) {
   configureSwipeDelete(screen, props);
 #endif
   screen.list(props);
+
+#if FREEINK_CAP_TOUCH
+  // Two page buttons across the foot of the screen. Previous is left out on
+  // the first page.
+  const int16_t width = static_cast<int16_t>(renderer.getScreenWidth());
+  const int16_t y = static_cast<int16_t>(renderer.getScreenHeight() - PAGER_HEIGHT - PAGER_GAP);
+  const int16_t buttonWidth = static_cast<int16_t>((width - 3 * PAGER_GAP) / 2);
+  pagerButton.styles = screen.theme().button;
+  pagerButton.styles.normal.border = fui::Paint::solid(fui::Color::Black);
+  pagerButton.styles.normal.borderWidth = 1;
+  pagerButton.text = screen.theme().bodyText;
+  pagerButton.radius = screen.theme().controlRadius;
+  if (props.topIndex > 0) {
+    pagerButton.label = "Previous";
+    pagerButton.action = ACTION_PAGE_PREVIOUS;
+    screen.button(pagerButton, fui::Rect{PAGER_GAP, y, buttonWidth, PAGER_HEIGHT});
+  }
+  pagerButton.label = "Next";
+  pagerButton.action = ACTION_PAGE_NEXT;
+  screen.button(pagerButton,
+                fui::Rect{static_cast<int16_t>(2 * PAGER_GAP + buttonWidth), y, buttonWidth, PAGER_HEIGHT});
+#endif
 }
+
+#if FREEINK_CAP_TOUCH
+// Turns the list a page, as an up or down swipe does.
+void ArticlesActivity::onPageEvent(const fui::ActionEvent& event, void* user) {
+  auto* self = static_cast<ArticlesActivity*>(user);
+  self->app.clearTapFlash();
+  self->closeSwipeDelete();
+  const int rows = self->nav.inputPageRows();
+  self->nav.requestScroll(event.action == ACTION_PAGE_NEXT ? rows : -rows);
+  self->requestUpdate();
+}
+#endif
 
 void ArticlesActivity::activateIndex(const int index) {
   if (index < 0 || index >= listCount()) return;

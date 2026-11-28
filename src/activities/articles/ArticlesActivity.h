@@ -3,12 +3,15 @@
 #include <string>
 #include <vector>
 
+#include <FreeInkUI.h>
+
 #include "activities/UiListActivity.h"
 
 // The reading queue: articles the Instapaper plugin saved to its folder, the
 // started ones first and then the unread, under a Sync row that fetches new
 // ones and a Sort row that flips the unread between newest and oldest saved.
-// Opens without Wi-Fi.
+// Opens without Wi-Fi. On a touch screen a Previous and a Next button under
+// the list turn its pages, since a swipe from the bottom edge goes Home.
 class ArticlesActivity final : public UiListActivity {
  public:
   // Folder name of the plugin whose catalog Sync downloads from.
@@ -68,6 +71,17 @@ class ArticlesActivity final : public UiListActivity {
   bool canSwipeDelete(int index) const override { return index >= FIRST_ARTICLE_ROW && index < listCount() - 1; }
   void swipeDelete(int index) override;
   freeink::ui::BitmapRef swipeDeleteIcon() const override;
+#endif
+
+#if FREEINK_CAP_TOUCH
+  static constexpr freeink::ui::ActionId ACTION_PAGE_PREVIOUS = ACTION_USER;
+  static constexpr freeink::ui::ActionId ACTION_PAGE_NEXT = ACTION_USER + 1;
+  // Height of the page buttons, and the air around them.
+  static constexpr int16_t PAGER_HEIGHT = 52;
+  static constexpr int16_t PAGER_GAP = 8;
+  // Holds a 324-byte StyleSet, so it stays off the render task's stack.
+  freeink::ui::ButtonProps pagerButton;
+  static void onPageEvent(const freeink::ui::ActionEvent& event, void* user);
 #endif
 
   void loadArticles();

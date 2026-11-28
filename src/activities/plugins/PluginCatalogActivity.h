@@ -150,7 +150,7 @@ class PluginCatalogActivity final : public CatalogActivity {
   bool rootMode = false;
   std::string syncPlugin;  // plugin folder name in sync mode, else empty
   // Books one sync downloads at most, so a long queue arrives in batches.
-  static constexpr size_t SYNC_MAX = 24;
+  static constexpr size_t SYNC_MAX = 10;
   bool syncMode() const { return !syncPlugin.empty(); }
   void beginSync();
   void syncAll();

@@ -38,7 +38,26 @@ constexpr time_t CLOCK_SET_AFTER = 1700000000;
 // The row the list was left on, so coming back from an article lands beside it.
 int rememberedSelection = 0;
 
-// "Author · 7 min" from the book sidecar, and the time the article was saved.
+// "Nov 27", or "Nov 2025" for a date in another year than this one.
+std::string shortDate(const time_t when) {
+  static constexpr const char* MONTHS[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+  struct tm local {};
+  localtime_r(&when, &local);
+  const time_t now = time(nullptr);
+  struct tm today {};
+  localtime_r(&now, &today);
+  char buf[16];
+  if (now > CLOCK_SET_AFTER && today.tm_year != local.tm_year) {
+    snprintf(buf, sizeof(buf), "%s %d", MONTHS[local.tm_mon % 12], local.tm_year + 1900);
+  } else {
+    snprintf(buf, sizeof(buf), "%s %d", MONTHS[local.tm_mon % 12], local.tm_mday);
+  }
+  return buf;
+}
+
+// "Author · 7 min · Nov 27" from the book sidecar, and the time the article
+// was saved.
 // The minutes are measured once and stored there, so later visits read one
 // small file per article.
 std::string articleSubtitle(const std::string& bookPath, uint32_t& saved) {
@@ -65,6 +84,10 @@ std::string articleSubtitle(const std::string& bookPath, uint32_t& saved) {
     if (!subtitle.empty()) subtitle += " \xC2\xB7 ";  // middle dot
     subtitle += buf;
   }
+  if (saved > CLOCK_SET_AFTER) {
+    if (!subtitle.empty()) subtitle += " \xC2\xB7 ";
+    subtitle += shortDate(static_cast<time_t>(saved));
+  }
   return subtitle;
 }
 
@@ -81,8 +104,10 @@ std::string syncStatus(const size_t onReader) {
   if (ts > CLOCK_SET_AFTER) {
     struct tm local {};
     localtime_r(&ts, &local);
-    char when[32];
-    if (strftime(when, sizeof(when), " %b %e, %l:%M %p", &local) > 0) status += when;
+    char when[24];
+    snprintf(when, sizeof(when), ", %d:%02d %s", local.tm_hour % 12 == 0 ? 12 : local.tm_hour % 12, local.tm_min,
+             local.tm_hour < 12 ? "AM" : "PM");
+    status += " " + shortDate(ts) + when;
   }
   const int more = doc["more"] | 0;
   if (more > 0) {
@@ -221,7 +246,8 @@ void ArticlesActivity::onEnter() {
   }
   loadArticles();
   buildRows();
-  moveSelectionTo(std::min(rememberedSelection, listCount() - 1));
+  quietSelection = std::min(rememberedSelection, listCount() - 1);
+  moveSelectionTo(quietSelection);
   requestUpdate();
 }
 
@@ -259,29 +285,60 @@ void ArticlesActivity::buildScreen(UiScreen& screen) {
   syncListViewport(screen, props);
 #if FREEINK_CAP_TOUCH
   configureSwipeDelete(screen, props);
+  // A row that touch selected is not highlighted: it would look pressed.
+  if (props.selectedIndex == quietSelection) {
+    props.rowStyles = screen.theme().listRow.unset() ? fui::defaultListRowStyles() : screen.theme().listRow;
+    props.rowStyles.selected = props.rowStyles.normal;
+    props.rowStyles.focused = props.rowStyles.normal;
+    props.rowStyles.explicitlySet = true;
+  }
 #endif
   screen.list(props);
 
 #if FREEINK_CAP_TOUCH
-  // Two page buttons across the foot of the screen. Previous is left out on
-  // the first page.
+  // Across the foot of the screen: Previous, which articles are showing, and
+  // Next. A button with nowhere to go is left out. list() has just measured
+  // this page, so the nav's top and row count describe what is on screen.
   const int16_t width = static_cast<int16_t>(renderer.getScreenWidth());
   const int16_t y = static_cast<int16_t>(renderer.getScreenHeight() - PAGER_HEIGHT - PAGER_GAP);
-  const int16_t buttonWidth = static_cast<int16_t>((width - 3 * PAGER_GAP) / 2);
+  const int16_t buttonWidth = PAGER_BUTTON_WIDTH;
+  const int top = nav.top;
+  const int drawn = nav.drawnRows;
+  const int count = listCount();
+  const int firstArticle = std::max(top, FIRST_ARTICLE_ROW) - FIRST_ARTICLE_ROW + 1;
+  const int lastArticle = std::min(top + drawn, count - 1) - FIRST_ARTICLE_ROW;
+  if (drawn > 0 && lastArticle >= firstArticle) {
+    char showing[32];
+    if (lastArticle == firstArticle) {
+      snprintf(showing, sizeof(showing), "%d of %u", firstArticle, static_cast<unsigned>(articles.size()));
+    } else {
+      snprintf(showing, sizeof(showing), "%d to %d of %u", firstArticle, lastArticle,
+               static_cast<unsigned>(articles.size()));
+    }
+    fui::TextStyle centered = screen.theme().smallText;
+    centered.align = fui::TextAlign::Center;
+    const int16_t lineHeight = screen.target().lineHeight(centered.font);
+    screen.target().text(fui::Rect{static_cast<int16_t>(2 * PAGER_GAP + buttonWidth),
+                                   static_cast<int16_t>(y + (PAGER_HEIGHT - lineHeight) / 2),
+                                   static_cast<int16_t>(width - 2 * buttonWidth - 4 * PAGER_GAP), lineHeight},
+                         showing, centered);
+  }
   pagerButton.styles = screen.theme().button;
   pagerButton.styles.normal.border = fui::Paint::solid(fui::Color::Black);
   pagerButton.styles.normal.borderWidth = 1;
   pagerButton.text = screen.theme().bodyText;
   pagerButton.radius = screen.theme().controlRadius;
-  if (props.topIndex > 0) {
+  if (top > 0) {
     pagerButton.label = "Previous";
     pagerButton.action = ACTION_PAGE_PREVIOUS;
     screen.button(pagerButton, fui::Rect{PAGER_GAP, y, buttonWidth, PAGER_HEIGHT});
   }
-  pagerButton.label = "Next";
-  pagerButton.action = ACTION_PAGE_NEXT;
-  screen.button(pagerButton,
-                fui::Rect{static_cast<int16_t>(2 * PAGER_GAP + buttonWidth), y, buttonWidth, PAGER_HEIGHT});
+  if (drawn <= 0 || top + drawn < count) {
+    pagerButton.label = "Next";
+    pagerButton.action = ACTION_PAGE_NEXT;
+    screen.button(pagerButton,
+                  fui::Rect{static_cast<int16_t>(width - PAGER_GAP - buttonWidth), y, buttonWidth, PAGER_HEIGHT});
+  }
 #endif
 }
 
@@ -300,6 +357,7 @@ void ArticlesActivity::onPageEvent(const fui::ActionEvent& event, void* user) {
 void ArticlesActivity::activateIndex(const int index) {
   if (index < 0 || index >= listCount()) return;
   app.clearTapFlash();  // every row leaves this screen
+  quietSelection = index;
   if (index == 0) {
     activityManager.goToArticleSync();
   } else if (index == 1) {

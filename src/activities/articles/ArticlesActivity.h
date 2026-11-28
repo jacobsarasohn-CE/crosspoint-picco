@@ -58,6 +58,9 @@ class ArticlesActivity final : public UiListActivity {
   std::vector<freeink::ui::ListItem> rows;
   std::string syncSubtitle;
   bool oldestFirst = false;
+  // The row a tap or a return from reading left selected. It is drawn plain;
+  // the highlight is for a selection the buttons moved.
+  int quietSelection = 0;
 
   // Rows: Sync, Sort, the articles, All files.
   static constexpr int FIRST_ARTICLE_ROW = 2;
@@ -79,6 +82,7 @@ class ArticlesActivity final : public UiListActivity {
   // Height of the page buttons, and the air around them.
   static constexpr int16_t PAGER_HEIGHT = 52;
   static constexpr int16_t PAGER_GAP = 8;
+  static constexpr int16_t PAGER_BUTTON_WIDTH = 132;
   // Holds a 324-byte StyleSet, so it stays off the render task's stack.
   freeink::ui::ButtonProps pagerButton;
   static void onPageEvent(const freeink::ui::ActionEvent& event, void* user);

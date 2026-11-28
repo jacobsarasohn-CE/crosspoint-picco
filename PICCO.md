@@ -23,6 +23,7 @@ Base: tag `2.1.0rc` (commit `d2270389`). Compare with
 | Tap after a plugin download opens the book | `PluginCatalogActivity::handleCustomInput` (DONE state) |
 | Leaving an article returns to Articles | `ReaderActivity::leaveBook` |
 | The restart after a Wi-Fi session lands on Articles or the reader | `CatalogActivity::exitTarget`, `silentRestartToArticles` in `src/main.cpp` |
+| The clock uses Los Angeles time until a zone is picked in Settings | `UNSET_INDEX` in `src/util/Timezones.cpp` |
 | Books can be moved to the Read folder from outside the reader | `src/activities/reader/ReadFolder.h`, end of the anonymous namespace in `EpubReaderActivity.cpp` |
 
 ## How the Articles feature works
@@ -46,8 +47,16 @@ in a file-level variable so returning from an article lands on the same row.
 
 **Pages.** A swipe up from the bottom edge of the Picco goes Home, so the list
 has **Previous** and **Next** buttons under it. A tap scrolls by the number of
-rows the last draw fitted, the same step an up or down swipe takes. Previous
-is left out on the first page.
+rows the last draw fitted, the same step an up or down swipe takes. Between
+them the screen says which articles are showing, such as "6 to 10 of 67". A
+button with nowhere to go is left out.
+
+**Rows.** Each row shows the author, the reading time and the date the article
+was saved. The row a tap selected is drawn plain; the highlight appears only
+when the buttons move the selection.
+
+**Clock.** Until a zone is picked in Settings, this build uses Los Angeles time
+(`UNSET_INDEX` in `src/util/Timezones.cpp`). Stock CrossPoint uses UTC.
 
 **Reading time.** `ArticlesActivity::readingMinutes` reads the uncompressed
 size of `OEBPS/article.xhtml` from the EPUB and divides by 1500 bytes a minute

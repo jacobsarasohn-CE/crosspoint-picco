@@ -122,6 +122,9 @@ constexpr TimezoneInfo TABLE[] = {
 constexpr size_t TABLE_COUNT = sizeof(TABLE) / sizeof(TABLE[0]);
 constexpr uint8_t UTC_INDEX = 17;
 static_assert(TABLE[UTC_INDEX].stdOffsetQ == 0, "UTC_INDEX must point at the UTC entry");
+// Picco build: the zone used until one is picked in Settings.
+constexpr uint8_t UNSET_INDEX = 3;
+static_assert(TABLE[UNSET_INDEX].stdOffsetQ == -32, "UNSET_INDEX must point at the Los Angeles entry");
 static_assert(TABLE_COUNT < 255, "255 is the 'never chosen' sentinel in clockTimezone");
 
 }  // namespace
@@ -147,7 +150,7 @@ uint8_t activeIndex() {
       if (TABLE[i].stdOffsetQ == legacyQ) return static_cast<uint8_t>(i);
     }
   }
-  return UTC_INDEX;
+  return UNSET_INDEX;
 }
 
 void formatOffset(const uint8_t index, char* buf, const size_t bufSize) {

@@ -38,9 +38,10 @@ constexpr time_t CLOCK_SET_AFTER = 1700000000;
 // The row the list was left on, so coming back from an article lands beside it.
 int rememberedSelection = 0;
 
-// "Author · 7 min" from the book sidecar. The minutes are measured once and
-// stored there, so later visits read one small file per article.
-std::string articleSubtitle(const std::string& bookPath) {
+// "Author · 7 min" from the book sidecar, and the time the article was saved.
+// The minutes are measured once and stored there, so later visits read one
+// small file per article.
+std::string articleSubtitle(const std::string& bookPath, uint32_t& saved) {
   const std::string sidecarPath = bookPath + ".meta.json";
   std::string raw;
   JsonDocument doc;
@@ -48,6 +49,7 @@ std::string articleSubtitle(const std::string& bookPath) {
                            deserializeJson(doc, raw) == DeserializationError::Ok && doc.is<JsonObject>();
   std::string subtitle = haveSidecar ? std::string(doc["catalog_author"] | "") : std::string();
   int minutes = haveSidecar ? (doc["catalog_minutes"] | 0) : 0;
+  saved = haveSidecar ? (doc[ArticlesActivity::SAVED_KEY] | 0U) : 0U;
   if (minutes <= 0) {
     minutes = ArticlesActivity::readingMinutes(bookPath);
     if (minutes > 0 && haveSidecar) {
@@ -139,31 +141,53 @@ void ArticlesActivity::loadArticles() {
       article.progress = buf;
     }
   }
-  // Started articles first, then unread; newest first inside each group.
-  std::sort(articles.begin(), articles.end(), [](const Article& a, const Article& b) {
-    if (a.started != b.started) return a.started;
-    return a.modified != b.modified ? a.modified > b.modified : FsHelpers::naturalLess(a.file, b.file);
-  });
-  if (articles.size() > MAX_ARTICLES) articles.resize(MAX_ARTICLES);
-
-  for (size_t i = 0; i < articles.size(); ++i) {
-    auto& article = articles[i];
+  for (auto& article : articles) {
     const size_t dot = article.file.rfind('.');
     article.title = dot == std::string::npos ? article.file : article.file.substr(0, dot);
-    article.subtitle = articleSubtitle(articlePath(i));
+    article.subtitle = articleSubtitle(std::string(DIR) + "/" + article.file, article.saved);
   }
+  // A queue past the cap keeps its newest.
+  if (articles.size() > MAX_ARTICLES) {
+    const bool chosen = oldestFirst;
+    oldestFirst = false;
+    sortArticles();
+    articles.resize(MAX_ARTICLES);
+    oldestFirst = chosen;
+  }
+  sortArticles();
+}
+
+// Started articles first, newest first. Then the unread by when they were
+// saved, in the chosen direction. An article no sync has dated yet sorts as
+// the oldest, by its file date.
+void ArticlesActivity::sortArticles() {
+  const auto newer = [](const Article& a, const Article& b) {
+    if (a.saved != b.saved) return a.saved > b.saved;
+    return a.modified > b.modified;
+  };
+  const bool oldest = oldestFirst;
+  std::sort(articles.begin(), articles.end(), [&newer, oldest](const Article& a, const Article& b) {
+    if (a.started != b.started) return a.started;
+    const bool flip = oldest && !a.started;
+    if (newer(a, b)) return !flip;
+    if (newer(b, a)) return flip;
+    return FsHelpers::naturalLess(a.file, b.file);
+  });
 }
 
 void ArticlesActivity::buildRows() {
   syncSubtitle = syncStatus(articles.size());
-  // Row 0 syncs, the last row opens the file browser, articles sit between.
-  rows.assign(articles.size() + 2, fui::ListItem{});
+  // Row 0 syncs, row 1 flips the order, the last row opens the file browser,
+  // articles sit between.
+  rows.assign(articles.size() + FIRST_ARTICLE_ROW + 1, fui::ListItem{});
   rows.front().label = "Sync";
   rows.front().subtitle = syncSubtitle.c_str();
   rows.front().bold = true;
+  rows[1].label = "Sort";
+  rows[1].value = oldestFirst ? "Oldest first" : "Newest first";
   bool unreadHeadingPlaced = false;
   for (size_t i = 0; i < articles.size(); ++i) {
-    auto& row = rows[i + 1];
+    auto& row = rows[i + FIRST_ARTICLE_ROW];
     row.label = articles[i].title.c_str();
     if (!articles[i].subtitle.empty()) row.subtitle = articles[i].subtitle.c_str();
     if (!articles[i].progress.empty()) row.value = articles[i].progress.c_str();
@@ -184,6 +208,12 @@ void ArticlesActivity::onEnter() {
   {
     RenderLock lock;
     GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
+  }
+  {
+    std::string raw;
+    JsonDocument doc;
+    oldestFirst = Storage.readFileToString("ART", SORT_STATE, 64, raw) &&
+                  deserializeJson(doc, raw) == DeserializationError::Ok && (doc["oldest"] | false);
   }
   loadArticles();
   buildRows();
@@ -229,11 +259,27 @@ void ArticlesActivity::activateIndex(const int index) {
   app.clearTapFlash();  // every row leaves this screen
   if (index == 0) {
     activityManager.goToArticleSync();
+  } else if (index == 1) {
+    toggleSort();
   } else if (index == listCount() - 1) {
     activityManager.goToFileBrowser("/");
   } else {
-    activityManager.goToReader(articlePath(index - 1));
+    activityManager.goToReader(articlePath(index - FIRST_ARTICLE_ROW));
   }
+}
+
+// Flips the unread between newest and oldest saved, and remembers the choice.
+void ArticlesActivity::toggleSort() {
+  {
+    RenderLock lock(*this);
+    oldestFirst = !oldestFirst;
+    sortArticles();
+    buildRows();
+  }
+  if (!Storage.writeFile(SORT_STATE, String(oldestFirst ? "{\"oldest\":true}" : "{\"oldest\":false}"))) {
+    LOG_ERR("ART", "Sort choice not saved");
+  }
+  requestUpdate(true);
 }
 
 #if FREEINK_CAP_TOUCH
@@ -244,9 +290,9 @@ fui::BitmapRef ArticlesActivity::swipeDeleteIcon() const { return fui::bitmapFro
 // next time the reader is online.
 void ArticlesActivity::swipeDelete(const int index) {
   if (!canSwipeDelete(index)) return;
-  const std::string archived = archiveBookToReadFolder(articlePath(index - 1));
+  const std::string archived = archiveBookToReadFolder(articlePath(index - FIRST_ARTICLE_ROW));
   if (archived.empty()) {
-    LOG_ERR("ART", "Archive failed: %s", articles[index - 1].file.c_str());
+    LOG_ERR("ART", "Archive failed: %s", articles[index - FIRST_ARTICLE_ROW].file.c_str());
     closeSwipeDelete();
     return;
   }

@@ -7,7 +7,8 @@
 
 // The reading queue: articles the Instapaper plugin saved to its folder, the
 // started ones first and then the unread, under a Sync row that fetches new
-// ones. Opens without Wi-Fi.
+// ones and a Sort row that flips the unread between newest and oldest saved.
+// Opens without Wi-Fi.
 class ArticlesActivity final : public UiListActivity {
  public:
   // Folder name of the plugin whose catalog Sync downloads from.
@@ -16,6 +17,12 @@ class ArticlesActivity final : public UiListActivity {
   static constexpr const char* DIR = "/Instapaper";
   // Written after each sync: {"ts": unix seconds, "more": books still to get}.
   static constexpr const char* SYNC_STATE = "/.crosspoint/articles_sync.json";
+  // The chosen order of the unread: {"oldest": true|false}.
+  static constexpr const char* SORT_STATE = "/.crosspoint/articles_sort.json";
+  // The field of a listed article that holds when it was saved (unix seconds),
+  // and the sidecar key Sync copies it to.
+  static constexpr const char* SAVED_FIELD = "time";
+  static constexpr const char* SAVED_KEY = "catalog_saved";
 
   // True when the plugin is installed or its folder already holds articles.
   static bool available();
@@ -36,7 +43,8 @@ class ArticlesActivity final : public UiListActivity {
     std::string title;     // file name without its extension
     std::string subtitle;  // "Author · 7 min"
     std::string progress;  // "40%", empty before the first page turn
-    uint32_t modified = 0;
+    uint32_t saved = 0;     // when it was saved to Instapaper, 0 until a sync records it
+    uint32_t modified = 0;  // the file's own date, the fallback order
     bool started = false;
   };
 
@@ -46,6 +54,10 @@ class ArticlesActivity final : public UiListActivity {
   std::vector<Article> articles;
   std::vector<freeink::ui::ListItem> rows;
   std::string syncSubtitle;
+  bool oldestFirst = false;
+
+  // Rows: Sync, Sort, the articles, All files.
+  static constexpr int FIRST_ARTICLE_ROW = 2;
 
   int listCount() const override { return static_cast<int>(rows.size()); }
   void buildScreen(UiScreen& screen) override;
@@ -53,12 +65,14 @@ class ArticlesActivity final : public UiListActivity {
   void onBackButton() override;
   const char* headerTitle() const override { return "Articles"; }
 #if FREEINK_CAP_TOUCH
-  bool canSwipeDelete(int index) const override { return index >= 1 && index < listCount() - 1; }
+  bool canSwipeDelete(int index) const override { return index >= FIRST_ARTICLE_ROW && index < listCount() - 1; }
   void swipeDelete(int index) override;
   freeink::ui::BitmapRef swipeDeleteIcon() const override;
 #endif
 
   void loadArticles();
+  void sortArticles();
+  void toggleSort();
   void buildRows();
   std::string articlePath(size_t i) const { return std::string(DIR) + "/" + articles[i].file; }
 };

@@ -619,7 +619,11 @@ void PluginCatalogActivity::collectMissing(std::vector<Item>& pending, std::vect
     if (item.isDir) continue;
     if (!item.id.empty()) listedIds.push_back(item.id);
     const std::string dest = bookDestPath(item);
-    if (dest.empty() || Storage.exists(dest.c_str())) continue;
+    if (dest.empty()) continue;
+    if (Storage.exists(dest.c_str())) {
+      noteSavedTime(dest, item.saved);
+      continue;
+    }
     // Read on this device already: its archive request may still be queued,
     // so the service can list it as unread for a while.
     if (readFolderHasBook(dest)) continue;
@@ -629,6 +633,22 @@ void PluginCatalogActivity::collectMissing(std::vector<Item>& pending, std::vect
       ++moreMissing;
     }
   }
+}
+
+void PluginCatalogActivity::noteSavedTime(const std::string& bookPath, const uint32_t saved) {
+  if (saved == 0) return;
+  const std::string sidecarPath = bookPath + ".meta.json";
+  std::string raw;
+  JsonDocument meta;
+  if (!Storage.readFileToString("PCAT", sidecarPath, 2 * 1024, raw) ||
+      deserializeJson(meta, raw) != DeserializationError::Ok || !meta.is<JsonObject>()) {
+    return;  // not from this catalog: leave it alone
+  }
+  if ((meta[ArticlesActivity::SAVED_KEY] | 0U) == saved) return;
+  meta[ArticlesActivity::SAVED_KEY] = saved;
+  String out;
+  serializeJson(meta, out);
+  if (!Storage.writeFile(sidecarPath.c_str(), out)) LOG_ERR("PCAT", "Sidecar write failed: %s", sidecarPath.c_str());
 }
 
 size_t PluginCatalogActivity::archiveUnlisted(const std::vector<std::string>& listedIds) {
@@ -1314,6 +1334,11 @@ bool PluginCatalogActivity::parseBrowseResponse() {
   int rowIndex = 0;
   size_t compatibleIndex = 0;
   plugincatalogpaging::PageWindow visibleWindow(pageOffset, manifest.pageSize);
+  // A sync also reads when each article was saved. The parser has no spare
+  // slot, so it rides in the bundle-base slot, which only bundle catalogs use.
+  const bool readsSavedTime = syncMode() && !manifest.isBundle();
+  const std::string savedPath = ArticlesActivity::SAVED_FIELD;
+  const std::string* const baseField = readsSavedTime ? &savedPath : &manifest.bundleBasePath;
   auto append = [&](JsonListParser::Row& row) {
     const int thisRow = rowIndex++;
     if (manifest.filtersCompatibility()) {
@@ -1330,14 +1355,18 @@ bool PluginCatalogActivity::parseBrowseResponse() {
     item.id = std::move(row.field[JsonListParser::F_ID]);
     item.url = std::move(row.field[JsonListParser::F_URL]);
     item.version = std::move(row.field[JsonListParser::F_VERSION]);
-    item.base = std::move(row.field[JsonListParser::F_BASE]);
+    if (readsSavedTime) {
+      item.saved = static_cast<uint32_t>(strtoul(row.field[JsonListParser::F_BASE].c_str(), nullptr, 10));
+    } else {
+      item.base = std::move(row.field[JsonListParser::F_BASE]);
+    }
     item.files = std::move(row.files);
     items.push_back(std::move(item));
   };
   // Streamed straight from the SD temp file: neither the raw response nor a
   // parsed document occupies DRAM, only the rows kept.
   const std::string* const fields[] = {&manifest.titlePath, &manifest.authorPath,  &manifest.idPath,
-                                       &manifest.urlPath,   &manifest.versionPath, &manifest.bundleBasePath};
+                                       &manifest.urlPath,   &manifest.versionPath, baseField};
   auto parser = makeUniqueNoThrow<JsonListParser>(
       manifest.itemsPath, fields, manifest.bundleFilesPath,
       [](void* context, JsonListParser::Row& row) { (*static_cast<decltype(append)*>(context))(row); }, &append);
@@ -1686,6 +1715,15 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBook(const Item& it
         JsonDocument meta;
         if (deserializeJson(meta, body) == DeserializationError::Ok && meta.is<JsonObject>()) {
           meta["catalog_author"] = item.author;
+          body.clear();
+          serializeJson(meta, body);
+        }
+      }
+      // When the article was saved to the service; the Articles list sorts by it.
+      if (item.saved != 0) {
+        JsonDocument meta;
+        if (deserializeJson(meta, body) == DeserializationError::Ok && meta.is<JsonObject>()) {
+          meta[ArticlesActivity::SAVED_KEY] = item.saved;
           body.clear();
           serializeJson(meta, body);
         }

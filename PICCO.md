@@ -1,13 +1,18 @@
 # Picco custom build
 
-This branch (`picco-custom`) is a private build of
-[CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader) for one
+This branch (`picco-custom`) is a personal build of
+[CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader) for a
 BOOX Picco. It adds an **Articles** screen that turns the device into a pocket
 Instapaper reader. Everything else is stock CrossPoint.
 
-The companion repo `jacobsarasohn-CE/picco-reader` holds the setup notes for the
-parts outside the firmware: the Instapaper plugin, the converter, and the backups.
-Read its README first if you are setting up a device from nothing.
+It depends on two things outside this repo, both from
+[osteotek/instapaper.crosspoint-plugin](https://github.com/osteotek/instapaper.crosspoint-plugin):
+the "Articles for Instapaper" plugin, installed on the device, and its
+Cloudflare Worker converter, deployed to your own Cloudflare account. Follow
+that repo's guide to set both up before using the Articles screen.
+
+It was built and tested on one device. Feedback and bug reports are welcome
+in this repo's issues.
 
 ## What is different from CrossPoint
 
@@ -191,7 +196,7 @@ git submodule update --init --recursive
 pio run -e picco-gh_release
 ```
 
-`origin` is upstream CrossPoint; `mine` is the private repo. Expect conflicts
+`origin` is upstream CrossPoint; `mine` is this repo. Expect conflicts
 in `PluginCatalogActivity.cpp`, `HomeActivity.cpp` and `main.cpp`, which
 upstream changes often. The Articles files are new and will not conflict.
 After a rebase, push with `git push --force-with-lease mine picco-custom`.
@@ -223,6 +228,6 @@ After a rebase, push with `git push --force-with-lease mine picco-custom`.
 
 `AGENTS.md` and `CLAUDE.md` in this repo are upstream's rules for changes
 submitted to CrossPoint, including review passes and human-written pull
-requests. This branch is private and has not been submitted upstream. If any
+requests. This branch is a personal fork and has not been submitted upstream. If any
 of it is ever proposed there, those rules apply in full, and `SCOPE.md` says
 new network connectors are out of scope for the core firmware.

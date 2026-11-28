@@ -20,6 +20,7 @@
 #include "SdCardFontSystem.h"
 #include "XtcReaderActivity.h"
 #include "activities/RenderLock.h"
+#include "activities/articles/ArticlesActivity.h"
 #include "sync/ReadingSessionLog.h"
 #include "util/PluginEvents.h"
 
@@ -176,9 +177,17 @@ void ReaderActivity::flushReaderSession() {
   readerSession.reset();
 }
 
+void ReaderActivity::leaveBook() {
+  if (ArticlesActivity::isArticle(bookPath)) {
+    activityManager.goToArticles();
+  } else {
+    onGoHome();
+  }
+}
+
 bool ReaderActivity::handleBackNavigation() {
   return ReaderUtils::handleBackNavigation(mappedInput, activityManager, bookPath.c_str(),
-                                           {this, [](void* ctx) { static_cast<ReaderActivity*>(ctx)->onGoHome(); }});
+                                           {this, [](void* ctx) { static_cast<ReaderActivity*>(ctx)->leaveBook(); }});
 }
 
 void ReaderActivity::clearEndOfBookOptionsIfNeeded() {
@@ -204,7 +213,7 @@ bool ReaderActivity::handleEndOfBookMenu(const bool suppressConfirmRelease) {
       activityManager.goToReader(openPath);
       return true;
     case EndOfBookOptions::Action::GoHome:
-      onGoHome();
+      leaveBook();
       return true;
     case EndOfBookOptions::Action::LastPage:
       onReturnFromEndOfBook();
@@ -227,7 +236,7 @@ bool ReaderActivity::handleEndOfBookPageTurn(const bool prevTriggered, const boo
     return true;
   }
   if (nextTriggered) {
-    onGoHome();
+    leaveBook();
   } else if (prevTriggered) {
     onReturnFromEndOfBook();
     requestUpdate();

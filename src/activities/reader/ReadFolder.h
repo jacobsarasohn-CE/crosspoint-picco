@@ -1,0 +1,8 @@
+#pragma once
+
+#include <string>
+
+// Moves a book into the Read folder with its sidecars, layout cache, bookmarks
+// and recents entry, as finishing it in the reader does. Returns the new path,
+// or "" when the book is already there or the move failed.
+std::string archiveBookToReadFolder(const std::string& srcPath);

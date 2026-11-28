@@ -5,29 +5,39 @@
 
 #include "activities/UiListActivity.h"
 
-// The reading queue: articles the Instapaper plugin saved to its folder,
-// newest first, under a Sync row that fetches new ones. Opens without Wi-Fi.
+// The reading queue: articles the Instapaper plugin saved to its folder, the
+// started ones first and then the unread, under a Sync row that fetches new
+// ones. Opens without Wi-Fi.
 class ArticlesActivity final : public UiListActivity {
  public:
   // Folder name of the plugin whose catalog Sync downloads from.
   static constexpr const char* PLUGIN = "instapaper";
   // The plugin's download.dest_dir.
   static constexpr const char* DIR = "/Instapaper";
+  // Written after each sync: {"ts": unix seconds, "more": books still to get}.
+  static constexpr const char* SYNC_STATE = "/.crosspoint/articles_sync.json";
 
   // True when the plugin is installed or its folder already holds articles.
   static bool available();
+  // True for a book inside the article folder.
+  static bool isArticle(const std::string& path);
+  // Estimated minutes to read an article EPUB from the size of its text, 0
+  // when it has no article body.
+  static int readingMinutes(const std::string& bookPath);
 
   explicit ArticlesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
 
   void onEnter() override;
+  void onExit() override;
 
  private:
   struct Article {
     std::string file;      // name inside DIR
     std::string title;     // file name without its extension
-    std::string author;    // from the book sidecar, may be empty
+    std::string subtitle;  // "Author · 7 min"
     std::string progress;  // "40%", empty before the first page turn
     uint32_t modified = 0;
+    bool started = false;
   };
 
   // Enough for a long queue; each entry costs a few hundred bytes.
@@ -42,6 +52,12 @@ class ArticlesActivity final : public UiListActivity {
   void activateIndex(int index) override;
   void onBackButton() override;
   const char* headerTitle() const override { return "Articles"; }
+#if FREEINK_CAP_TOUCH
+  bool canSwipeDelete(int index) const override { return index >= 1 && index < listCount() - 1; }
+  void swipeDelete(int index) override;
+#endif
 
   void loadArticles();
+  void buildRows();
+  std::string articlePath(size_t i) const { return std::string(DIR) + "/" + articles[i].file; }
 };

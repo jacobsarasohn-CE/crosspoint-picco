@@ -6,35 +6,105 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <ZipFile.h>
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
+#include <ctime>
 
 #include "MappedInputManager.h"
 #include "activities/ActivityManager.h"
 #include "activities/RenderLock.h"
+#include "activities/reader/ReadFolder.h"
 #include "components/UITheme.h"
 #include "util/BookProgress.h"
+#include "util/PluginEvents.h"
 
 namespace fui = freeink::ui;
 
 namespace {
 constexpr size_t NAME_BUFFER_SIZE = 256;
 constexpr size_t SIDECAR_CAP = 2 * 1024;
+// The article body inside the EPUBs the converter builds.
+constexpr const char* ARTICLE_ENTRY = "OEBPS/article.xhtml";
+// Markup included, measured on converter output: about 6.5 bytes a word.
+constexpr size_t BYTES_PER_MINUTE = 1500;  // 230 words a minute
+// A clock that was never set reads 1970.
+constexpr time_t CLOCK_SET_AFTER = 1700000000;
 
-// The author the catalog download stored beside the book, or "".
-std::string sidecarAuthor(const std::string& bookPath) {
+// The row the list was left on, so coming back from an article lands beside it.
+int rememberedSelection = 0;
+
+// "Author · 7 min" from the book sidecar. The minutes are measured once and
+// stored there, so later visits read one small file per article.
+std::string articleSubtitle(const std::string& bookPath) {
+  const std::string sidecarPath = bookPath + ".meta.json";
   std::string raw;
-  if (!Storage.readFileToString("ART", bookPath + ".meta.json", SIDECAR_CAP, raw)) return {};
   JsonDocument doc;
-  if (deserializeJson(doc, raw) != DeserializationError::Ok) return {};
-  const char* author = doc["catalog_author"] | "";
-  return author;
+  const bool haveSidecar = Storage.readFileToString("ART", sidecarPath, SIDECAR_CAP, raw) &&
+                           deserializeJson(doc, raw) == DeserializationError::Ok && doc.is<JsonObject>();
+  std::string subtitle = haveSidecar ? std::string(doc["catalog_author"] | "") : std::string();
+  int minutes = haveSidecar ? (doc["catalog_minutes"] | 0) : 0;
+  if (minutes <= 0) {
+    minutes = ArticlesActivity::readingMinutes(bookPath);
+    if (minutes > 0 && haveSidecar) {
+      doc["catalog_minutes"] = minutes;
+      String out;
+      serializeJson(doc, out);
+      if (!Storage.writeFile(sidecarPath.c_str(), out)) LOG_ERR("ART", "Sidecar write failed: %s", sidecarPath.c_str());
+    }
+  }
+  if (minutes > 0) {
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%d min", minutes);
+    if (!subtitle.empty()) subtitle += " \xC2\xB7 ";  // middle dot
+    subtitle += buf;
+  }
+  return subtitle;
+}
+
+// "Synced Nov 27, 7:40 PM · 45 more to get", from the last sync's state file.
+std::string syncStatus(const size_t onReader) {
+  std::string raw;
+  JsonDocument doc;
+  if (!Storage.readFileToString("ART", ArticlesActivity::SYNC_STATE, 256, raw) ||
+      deserializeJson(doc, raw) != DeserializationError::Ok) {
+    return onReader == 0 ? "Get your saved articles" : "Get new articles";
+  }
+  std::string status = "Synced";
+  const time_t ts = static_cast<time_t>(doc["ts"] | 0LL);
+  if (ts > CLOCK_SET_AFTER) {
+    struct tm local {};
+    localtime_r(&ts, &local);
+    char when[32];
+    if (strftime(when, sizeof(when), " %b %e, %l:%M %p", &local) > 0) status += when;
+  }
+  const int more = doc["more"] | 0;
+  if (more > 0) {
+    char buf[32];
+    snprintf(buf, sizeof(buf), " \xC2\xB7 %d more to get", more);
+    status += buf;
+  }
+  return status;
 }
 }  // namespace
 
 bool ArticlesActivity::available() {
   return Storage.exists(DIR) || Storage.exists("/.crosspoint/plugins/instapaper/device.json");
+}
+
+bool ArticlesActivity::isArticle(const std::string& path) {
+  const size_t n = strlen(DIR);
+  return path.size() > n + 1 && path.compare(0, n, DIR) == 0 && path[n] == '/';
+}
+
+int ArticlesActivity::readingMinutes(const std::string& bookPath) {
+  ZipFile zip(bookPath);
+  size_t bytes = 0;
+  if (!zip.getInflatedFileSize(ARTICLE_ENTRY, &bytes) || bytes == 0) return 0;
+  const size_t minutes = (bytes + BYTES_PER_MINUTE / 2) / BYTES_PER_MINUTE;
+  return minutes == 0 ? 1 : static_cast<int>(minutes);
 }
 
 ArticlesActivity::ArticlesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
@@ -58,24 +128,52 @@ void ArticlesActivity::loadArticles() {
   }
   root.close();
 
-  // Newest first: the order they were saved to the reader.
-  std::sort(articles.begin(), articles.end(), [](const Article& a, const Article& b) {
-    return a.modified != b.modified ? a.modified > b.modified : FsHelpers::naturalLess(a.file, b.file);
-  });
-  if (articles.size() > MAX_ARTICLES) articles.resize(MAX_ARTICLES);
-
   for (auto& article : articles) {
-    const std::string path = std::string(DIR) + "/" + article.file;
-    const size_t dot = article.file.rfind('.');
-    article.title = dot == std::string::npos ? article.file : article.file.substr(0, dot);
-    article.author = sidecarAuthor(path);
-    const int percent = loadBookProgress(path);
-    if (percent > 0) {
+    const int percent = loadBookProgress(std::string(DIR) + "/" + article.file);
+    article.started = percent > 0;
+    if (article.started) {
       char buf[8];
       snprintf(buf, sizeof(buf), "%d%%", percent > 100 ? 100 : percent);
       article.progress = buf;
     }
   }
+  // Started articles first, then unread; newest first inside each group.
+  std::sort(articles.begin(), articles.end(), [](const Article& a, const Article& b) {
+    if (a.started != b.started) return a.started;
+    return a.modified != b.modified ? a.modified > b.modified : FsHelpers::naturalLess(a.file, b.file);
+  });
+  if (articles.size() > MAX_ARTICLES) articles.resize(MAX_ARTICLES);
+
+  for (size_t i = 0; i < articles.size(); ++i) {
+    auto& article = articles[i];
+    const size_t dot = article.file.rfind('.');
+    article.title = dot == std::string::npos ? article.file : article.file.substr(0, dot);
+    article.subtitle = articleSubtitle(articlePath(i));
+  }
+}
+
+void ArticlesActivity::buildRows() {
+  syncSubtitle = syncStatus(articles.size());
+  // Row 0 syncs, the last row opens the file browser, articles sit between.
+  rows.assign(articles.size() + 2, fui::ListItem{});
+  rows.front().label = "Sync";
+  rows.front().subtitle = syncSubtitle.c_str();
+  rows.front().bold = true;
+  bool unreadHeadingPlaced = false;
+  for (size_t i = 0; i < articles.size(); ++i) {
+    auto& row = rows[i + 1];
+    row.label = articles[i].title.c_str();
+    if (!articles[i].subtitle.empty()) row.subtitle = articles[i].subtitle.c_str();
+    if (!articles[i].progress.empty()) row.value = articles[i].progress.c_str();
+    if (i == 0 && articles[i].started) {
+      row.sectionHeading = "Continue reading";
+    } else if (!articles[i].started && !unreadHeadingPlaced) {
+      row.sectionHeading = "Unread";
+      unreadHeadingPlaced = true;
+    }
+  }
+  rows.back().label = "All files";
+  for (size_t i = 0; i < rows.size(); ++i) rows[i].actionValue = static_cast<int16_t>(i);
 }
 
 void ArticlesActivity::onEnter() {
@@ -86,29 +184,15 @@ void ArticlesActivity::onEnter() {
     GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
   }
   loadArticles();
-
-  char buf[48];
-  if (articles.empty()) {
-    snprintf(buf, sizeof(buf), "Get your saved articles");
-  } else {
-    snprintf(buf, sizeof(buf), "%u on this reader", static_cast<unsigned>(articles.size()));
-  }
-  syncSubtitle = buf;
-
-  // Row 0 syncs, the last row opens the file browser, articles sit between.
-  rows.assign(articles.size() + 2, fui::ListItem{});
-  rows.front().label = "Sync";
-  rows.front().subtitle = syncSubtitle.c_str();
-  rows.front().bold = true;
-  for (size_t i = 0; i < articles.size(); ++i) {
-    auto& row = rows[i + 1];
-    row.label = articles[i].title.c_str();
-    if (!articles[i].author.empty()) row.subtitle = articles[i].author.c_str();
-    if (!articles[i].progress.empty()) row.value = articles[i].progress.c_str();
-  }
-  rows.back().label = "All files";
-  for (size_t i = 0; i < rows.size(); ++i) rows[i].actionValue = static_cast<int16_t>(i);
+  buildRows();
+  moveSelectionTo(std::min(rememberedSelection, listCount() - 1));
   requestUpdate();
+}
+
+void ArticlesActivity::onExit() {
+  const int selected = nav.selected;
+  rememberedSelection = selected < 0 ? 0 : selected;
+  UiListActivity::onExit();
 }
 
 void ArticlesActivity::buildScreen(UiScreen& screen) {
@@ -127,7 +211,14 @@ void ArticlesActivity::buildScreen(UiScreen& screen) {
   props.labelText.maxLines = 2;
   props.subtitleText = screen.theme().smallText;
   props.subtitleText.maxLines = 1;
+  // Titles wrap to two lines, so a rule and a little air keep rows apart.
+  props.rowGap = 6;
+  props.separatorPaint = fui::Paint::solid(fui::Color::LightGray);
+  props.headerText = screen.theme().smallText;
   syncListViewport(screen, props);
+#if FREEINK_CAP_TOUCH
+  configureSwipeDelete(screen, props);
+#endif
   screen.list(props);
 }
 
@@ -139,8 +230,36 @@ void ArticlesActivity::activateIndex(const int index) {
   } else if (index == listCount() - 1) {
     activityManager.goToFileBrowser("/");
   } else {
-    activityManager.goToReader(std::string(DIR) + "/" + articles[index - 1].file);
+    activityManager.goToReader(articlePath(index - 1));
   }
 }
+
+#if FREEINK_CAP_TOUCH
+// Swiping an article away archives it: the book moves to the Read folder and
+// the plugin is told it was finished, which archives it in Instapaper the
+// next time the reader is online.
+void ArticlesActivity::swipeDelete(const int index) {
+  if (!canSwipeDelete(index)) return;
+  const std::string archived = archiveBookToReadFolder(articlePath(index - 1));
+  if (archived.empty()) {
+    LOG_ERR("ART", "Archive failed: %s", articles[index - 1].file.c_str());
+    closeSwipeDelete();
+    return;
+  }
+  if (pluginevents::anySubscriber(pluginevents::Event::ReaderExit)) {
+    const pluginevents::Var vars[] = {{"book", archived.c_str()}, {"percent", "100"}, {"end_percent", "100"}};
+    pluginevents::emit(pluginevents::Event::ReaderExit, vars, 3);
+  }
+  closeSwipeDelete();
+  {
+    RenderLock lock(*this);
+    loadArticles();
+    buildRows();
+    if (const int selected = nav.selected; selected >= listCount()) nav.selected = listCount() - 1;
+    nav.follow(listCount());
+  }
+  requestUpdate(true);
+}
+#endif
 
 void ArticlesActivity::onBackButton() { onGoHome(HomeMenuItem::FILE_BROWSER); }

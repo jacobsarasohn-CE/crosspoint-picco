@@ -154,8 +154,11 @@ class PluginCatalogActivity final : public CatalogActivity {
   bool syncMode() const { return !syncPlugin.empty(); }
   void beginSync();
   void syncAll();
-  // Take the listed books that are not on the SD card yet, up to SYNC_MAX.
-  void collectMissing(std::vector<Item>& pending);
+  // From the current page: take missing books up to SYNC_MAX, count the
+  // rest, and note every listed id.
+  void collectMissing(std::vector<Item>& pending, std::vector<std::string>& listedIds, size_t& moreMissing);
+  // Move this catalog's books whose id left the list to the Read folder.
+  size_t archiveUnlisted(const std::vector<std::string>& listedIds);
   // On-SD path downloadBook() would give this item; "" when it has none.
   std::string bookDestPath(const Item& item) const;
   std::string pickerReturnName;  // plugin identity to reselect after leaving a catalog

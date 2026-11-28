@@ -20,6 +20,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <new>
 #include <string_view>
 #include <type_traits>
@@ -27,7 +28,9 @@
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "MappedInputManager.h"
+#include "activities/articles/ArticlesActivity.h"
 #include "activities/reader/DictionaryDefinitionActivity.h"  // plain-text README viewer
+#include "activities/reader/ReadFolder.h"
 #include "activities/settings/PluginHubInstallActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/util/DetailsActivity.h"
@@ -610,30 +613,85 @@ std::string PluginCatalogActivity::bookDestPath(const Item& item) const {
   return downloadDir() + "/" + filename;
 }
 
-void PluginCatalogActivity::collectMissing(std::vector<Item>& pending) {
+void PluginCatalogActivity::collectMissing(std::vector<Item>& pending, std::vector<std::string>& listedIds,
+                                           size_t& moreMissing) {
   for (auto& item : items) {
-    if (pending.size() >= SYNC_MAX) return;
     if (item.isDir) continue;
+    if (!item.id.empty()) listedIds.push_back(item.id);
     const std::string dest = bookDestPath(item);
     if (dest.empty() || Storage.exists(dest.c_str())) continue;
-    pending.push_back(std::move(item));
+    if (pending.size() < SYNC_MAX) {
+      pending.push_back(std::move(item));
+    } else {
+      ++moreMissing;
+    }
   }
 }
 
+size_t PluginCatalogActivity::archiveUnlisted(const std::vector<std::string>& listedIds) {
+  // The sidecar key that holds the item id, from the manifest's template.
+  std::string idKey;
+  {
+    JsonDocument tpl;
+    if (deserializeJson(tpl, manifest.sidecarBody) != DeserializationError::Ok) return 0;
+    for (JsonPairConst kv : tpl.as<JsonObjectConst>()) {
+      if (kv.value().is<const char*>() && strcmp(kv.value().as<const char*>(), "{id}") == 0) idKey = kv.key().c_str();
+    }
+  }
+  const std::string dir = downloadDir();
+  if (idKey.empty() || dir.empty()) return 0;
+
+  std::vector<std::string> gone;
+  auto root = Storage.open(dir.c_str());
+  if (!root || !root.isDirectory()) return 0;
+  char name[256];
+  root.rewindDirectory();
+  for (auto file = root.openNextFile(); file; file = root.openNextFile()) {
+    if (file.isDirectory()) continue;
+    file.getName(name, sizeof(name));
+    if (name[0] == '.' || !library::isLibraryBookFile(name)) continue;
+    const std::string path = dir + "/" + name;
+    std::string raw;
+    JsonDocument meta;
+    if (!Storage.readFileToString("PCAT", path + ".meta.json", 2 * 1024, raw) ||
+        deserializeJson(meta, raw) != DeserializationError::Ok) {
+      continue;  // not from this catalog: leave it alone
+    }
+    const std::string id = variantToString(meta[idKey]);
+    if (id.empty() || std::find(listedIds.begin(), listedIds.end(), id) != listedIds.end()) continue;
+    gone.push_back(path);
+  }
+  root.close();
+
+  size_t archived = 0;
+  for (const auto& path : gone) {
+    if (!archiveBookToReadFolder(path).empty()) ++archived;
+  }
+  return archived;
+}
+
 void PluginCatalogActivity::syncAll() {
-  // Walk the list until a full batch of missing books is found or it ends.
+  // Walk the whole list: the first SYNC_MAX missing books are downloaded, the
+  // rest are counted, and every listed id is kept for the tidy step.
   static constexpr int MAX_PAGES = 13;
   std::vector<Item> pending;
   pending.reserve(SYNC_MAX);
+  std::vector<std::string> listedIds;
+  size_t moreMissing = 0;
+  bool listComplete = false;
   for (;;) {
     {
       RenderLock lock;
-      collectMissing(pending);
+      collectMissing(pending, listedIds, moreMissing);
       releaseRows();
       std::vector<fui::ListItem>().swap(rowItems);
       std::vector<Item>().swap(items);
     }
-    if (pending.size() >= SYNC_MAX || !hasMore || page >= MAX_PAGES) break;
+    if (!hasMore) {
+      listComplete = true;
+      break;
+    }
+    if (page >= MAX_PAGES) break;
     ++page;
     // A server-paged list needs the next request; a static one is re-read
     // from the saved response. Both report their own failure.
@@ -663,11 +721,32 @@ void PluginCatalogActivity::syncAll() {
     finishDownload(result, downloadFailure);
     return;
   }
-  char summary[40];
-  if (saved == 0) {
+
+  // Books on the reader that left the list were archived elsewhere. Only a
+  // list read to its end, and short of the service's 100-row cap, proves that.
+  static constexpr size_t LIST_CAP = 100;
+  size_t archived = 0;
+  if (result == HttpDownloader::OK && listComplete && !listedIds.empty() && listedIds.size() < LIST_CAP) {
+    archived = archiveUnlisted(listedIds);
+  }
+
+  {
+    JsonDocument stateDoc;
+    stateDoc["ts"] = static_cast<long long>(time(nullptr));
+    stateDoc["more"] = static_cast<unsigned>(moreMissing + (pending.size() - saved));
+    String out;
+    serializeJson(stateDoc, out);
+    if (!Storage.writeFile(ArticlesActivity::SYNC_STATE, out)) LOG_ERR("PCAT", "Sync state write failed");
+  }
+
+  char summary[64];
+  if (saved == 0 && archived == 0) {
     snprintf(summary, sizeof(summary), "No new articles");
-  } else {
+  } else if (archived == 0) {
     snprintf(summary, sizeof(summary), saved == 1 ? "%u new article" : "%u new articles", static_cast<unsigned>(saved));
+  } else {
+    snprintf(summary, sizeof(summary), "%u new, %u archived", static_cast<unsigned>(saved),
+             static_cast<unsigned>(archived));
   }
   {
     RenderLock lock;
@@ -1604,6 +1683,15 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBook(const Item& it
         JsonDocument meta;
         if (deserializeJson(meta, body) == DeserializationError::Ok && meta.is<JsonObject>()) {
           meta["catalog_author"] = item.author;
+          body.clear();
+          serializeJson(meta, body);
+        }
+      }
+      // An article's reading time, measured from its text; other books have none.
+      if (const int minutes = ArticlesActivity::readingMinutes(dest); minutes > 0) {
+        JsonDocument meta;
+        if (deserializeJson(meta, body) == DeserializationError::Ok && meta.is<JsonObject>()) {
+          meta["catalog_minutes"] = minutes;
           body.clear();
           serializeJson(meta, body);
         }

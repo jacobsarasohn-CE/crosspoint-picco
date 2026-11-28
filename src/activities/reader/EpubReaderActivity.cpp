@@ -1,5 +1,7 @@
 #include "EpubReaderActivity.h"
 
+#include "ReadFolder.h"
+
 #include <BlePageTurner.h>
 #include <Epub/Page.h>
 #include <Epub/blocks/TextBlock.h>
@@ -237,6 +239,14 @@ ClipSelectionActivity::Selection lookupReturnSelectionFor(const ClippingResult& 
 }
 
 }  // namespace
+
+std::string archiveBookToReadFolder(const std::string& srcPath) {
+  if (isInReadFolder(srcPath) || !Storage.exists(srcPath.c_str())) return {};
+  const std::string dstPath = buildReadFolderDestination(srcPath);
+  const std::string oldCachePath = "/.crosspoint/epub_" + std::to_string(std::hash<std::string>{}(srcPath));
+  moveFinishedBookToReadFolder(srcPath, dstPath, oldCachePath);
+  return Storage.exists(dstPath.c_str()) ? dstPath : std::string();
+}
 
 EpubReaderActivity::~EpubReaderActivity() {
   ImageBlock::setExtractor(nullptr, nullptr);
@@ -1354,7 +1364,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       break;
     }
     case EpubReaderMenuActivity::MenuAction::GO_HOME: {
-      onGoHome();
+      leaveBook();
       return;
     }
     case EpubReaderMenuActivity::MenuAction::DELETE_CACHE: {

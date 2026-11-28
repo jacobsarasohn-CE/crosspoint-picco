@@ -698,7 +698,7 @@ void PluginCatalogActivity::syncAll() {
   // rest are counted, and every listed id is kept for the tidy step.
   static constexpr int MAX_PAGES = 13;
   std::vector<Item> pending;
-  pending.reserve(SYNC_MAX);
+  pending.reserve(16);  // most syncs fetch a few; a first sync grows it
   std::vector<std::string> listedIds;
   size_t moreMissing = 0;
   bool listComplete = false;

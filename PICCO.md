@@ -69,11 +69,13 @@ sync mode for the plugin folder named `instapaper`. It loads the manifest,
 connects to Wi-Fi, opens the first browse list (Home), then `syncAll` walks
 every page of the list:
 
-- the first `SYNC_MAX` (10) articles that are not on the SD card are
-  downloaded;
+- the first `SYNC_MAX` (100) articles that are not on the SD card are
+  downloaded. Instapaper lists at most 100, so one sync brings the whole
+  queue;
 - articles whose file is already in the Read folder are skipped, because
   their archive request may still be queued;
-- the rest are counted for the "more to get" line;
+- any beyond that, and any a failed sync left behind, are counted for the
+  "more to get" line;
 - every listed id is collected for the tidy step;
 - every listed article already on the device gets its `catalog_saved` written
   or corrected, so saving an article again moves it up.
@@ -152,7 +154,7 @@ There are no automated tests for these changes. Check on the device:
    saved, and the choice survives a restart.
 3. Tapping an article opens it; leaving it returns to the same row.
    Next and Previous under the list turn its pages.
-4. Sync connects, shows `n / 10`, ends on "Sync complete", and a tap returns
+4. Sync connects, shows `n / total`, ends on "Sync complete", and a tap returns
    to Articles with the new rows.
 5. Swiping a row shows the archive box; tapping it removes the row, and the
    article is in Instapaper's archive after the next sync.
@@ -179,7 +181,7 @@ After a rebase, push with `git push --force-with-lease mine picco-custom`.
 
 | Setting | Where | Now |
 | --- | --- | --- |
-| Articles per sync | `SYNC_MAX` in `PluginCatalogActivity.h` | 10 |
+| Articles per sync | `SYNC_MAX` in `PluginCatalogActivity.h` | 100 |
 | Plugin folder name and article folder | `PLUGIN`, `DIR` in `ArticlesActivity.h` | `instapaper`, `/Instapaper` |
 | Reading speed | `BYTES_PER_MINUTE` in `ArticlesActivity.cpp` | 1500 |
 | Rows listed | `MAX_ARTICLES` in `ArticlesActivity.h` | 200 |

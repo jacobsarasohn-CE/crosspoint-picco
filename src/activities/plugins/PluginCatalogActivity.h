@@ -150,8 +150,9 @@ class PluginCatalogActivity final : public CatalogActivity {
   OptionPopup pluginHubPopup;
   bool rootMode = false;
   std::string syncPlugin;  // plugin folder name in sync mode, else empty
-  // Books one sync downloads at most, so a long queue arrives in batches.
-  static constexpr size_t SYNC_MAX = 10;
+  // Books one sync downloads at most. Instapaper lists 100, so one sync
+  // brings the whole queue.
+  static constexpr size_t SYNC_MAX = 100;
   bool syncMode() const { return !syncPlugin.empty(); }
   void beginSync();
   void syncAll();

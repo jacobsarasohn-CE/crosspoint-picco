@@ -620,6 +620,9 @@ void PluginCatalogActivity::collectMissing(std::vector<Item>& pending, std::vect
     if (!item.id.empty()) listedIds.push_back(item.id);
     const std::string dest = bookDestPath(item);
     if (dest.empty() || Storage.exists(dest.c_str())) continue;
+    // Read on this device already: its archive request may still be queued,
+    // so the service can list it as unread for a while.
+    if (readFolderHasBook(dest)) continue;
     if (pending.size() < SYNC_MAX) {
       pending.push_back(std::move(item));
     } else {

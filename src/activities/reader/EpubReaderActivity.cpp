@@ -248,6 +248,12 @@ std::string archiveBookToReadFolder(const std::string& srcPath) {
   return Storage.exists(dstPath.c_str()) ? dstPath : std::string();
 }
 
+bool readFolderHasBook(const std::string& path) {
+  const size_t slash = path.rfind('/');
+  const std::string filename = slash == std::string::npos ? path : path.substr(slash + 1);
+  return !filename.empty() && Storage.exists((std::string(READ_FOLDER) + "/" + filename).c_str());
+}
+
 EpubReaderActivity::~EpubReaderActivity() {
   ImageBlock::setExtractor(nullptr, nullptr);
   // ActivityManager destroys activities with its RenderLock already held;

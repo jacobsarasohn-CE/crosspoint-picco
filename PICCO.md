@@ -25,6 +25,7 @@ Base: tag `2.1.0rc` (commit `d2270389`). Compare with
 | The restart after a Wi-Fi session lands on Articles or the reader | `CatalogActivity::exitTarget`, `silentRestartToArticles` in `src/main.cpp` |
 | The clock uses Los Angeles time until a zone is picked in Settings | `UNSET_INDEX` in `src/util/Timezones.cpp` |
 | The end screen of an article leads with **Archive this article** | `EndOfBookOptions` (`archiveRow`), `ReaderActivity::archiveAndLeave`, `EpubReaderActivity::archiveOnExit` |
+| Home's recent books leave out anything in the Read folder | `HomeActivity::loadRecentBooks`, `isReadFolderPath` in `ReadFolder.h` |
 | Books can be moved to the Read folder from outside the reader | `src/activities/reader/ReadFolder.h`, end of the anonymous namespace in `EpubReaderActivity.cpp` |
 
 ## How the Articles feature works
@@ -45,6 +46,11 @@ choice is kept in `/.crosspoint/articles_sort.json`. The order comes from
 batches of ten can land out of order, so an article no sync has dated yet
 sorts as the oldest. The selected row is kept
 in a file-level variable so returning from an article lands on the same row.
+
+**Archived.** Archived and finished articles sit in the Read folder (`/read`),
+which the list never reads. The **Archived** row at the foot of the list opens
+that folder, above **All files**. Home's recent-book card skips anything in
+the Read folder, so an archived article is only reachable on purpose.
 
 **Pages.** A swipe up from the bottom edge of the Picco goes Home, so the list
 has **Previous** and **Next** buttons under it. A tap scrolls by the number of

@@ -7,5 +7,9 @@
 // or "" when the book is already there or the move failed.
 std::string archiveBookToReadFolder(const std::string& srcPath);
 
+// The Read folder, and whether a path lies inside it.
+const char* readFolderPath();
+bool isReadFolderPath(const std::string& path);
+
 // True when a book with this file name already sits in the Read folder.
 bool readFolderHasBook(const std::string& path);

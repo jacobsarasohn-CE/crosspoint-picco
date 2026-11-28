@@ -234,9 +234,9 @@ void ArticlesActivity::sortQueue(std::vector<Article>& articles, const bool olde
 
 void ArticlesActivity::buildRows() {
   syncSubtitle = syncStatus(articles.size());
-  // Row 0 syncs, row 1 flips the order, the last row opens the file browser,
-  // articles sit between.
-  rows.assign(articles.size() + FIRST_ARTICLE_ROW + 1, fui::ListItem{});
+  // Row 0 syncs, row 1 flips the order, the last two rows open the archive
+  // and the file browser, articles sit between.
+  rows.assign(articles.size() + FIRST_ARTICLE_ROW + TRAILING_ROWS, fui::ListItem{});
   rows.front().label = "Sync";
   rows.front().subtitle = syncSubtitle.c_str();
   rows.front().bold = true;
@@ -257,7 +257,11 @@ void ArticlesActivity::buildRows() {
       unreadHeadingPlaced = true;
     }
   }
+  auto& archived = rows[rows.size() - 2];
+  archived.label = "Archived";
+  archived.icon = fui::bitmapFromIcon(icon_archive_24);
   rows.back().label = "All files";
+  rows.back().icon = fui::bitmapFromIcon(icon_folder_24);
   for (size_t i = 0; i < rows.size(); ++i) rows[i].actionValue = static_cast<int16_t>(i);
 }
 
@@ -335,7 +339,7 @@ void ArticlesActivity::buildScreen(UiScreen& screen) {
   const int drawn = nav.drawnRows;
   const int count = listCount();
   const int firstArticle = std::max(top, FIRST_ARTICLE_ROW) - FIRST_ARTICLE_ROW + 1;
-  const int lastArticle = std::min(top + drawn, count - 1) - FIRST_ARTICLE_ROW;
+  const int lastArticle = std::min(top + drawn, count - TRAILING_ROWS) - FIRST_ARTICLE_ROW;
   if (drawn > 0 && lastArticle >= firstArticle) {
     char showing[32];
     if (lastArticle == firstArticle) {
@@ -391,6 +395,9 @@ void ArticlesActivity::activateIndex(const int index) {
     activityManager.goToArticleSync();
   } else if (index == 1) {
     toggleSort();
+  } else if (index == listCount() - 2) {
+    Storage.mkdir(readFolderPath());  // empty until the first article is archived
+    activityManager.goToFileBrowser(readFolderPath());
   } else if (index == listCount() - 1) {
     activityManager.goToFileBrowser("/");
   } else {

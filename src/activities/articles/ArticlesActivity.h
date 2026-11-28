@@ -10,6 +10,7 @@
 // The reading queue: articles the Instapaper plugin saved to its folder, the
 // started ones first and then the unread, under a Sync row that fetches new
 // ones and a Sort row that flips the unread between newest and oldest saved.
+// Archived articles live in the Read folder; a row at the foot opens it.
 // Opens without Wi-Fi. On a touch screen a Previous and a Next button under
 // the list turn its pages, since a swipe from the bottom edge goes Home.
 class ArticlesActivity final : public UiListActivity {
@@ -66,8 +67,9 @@ class ArticlesActivity final : public UiListActivity {
   // the highlight is for a selection the buttons moved.
   int quietSelection = 0;
 
-  // Rows: Sync, Sort, the articles, All files.
+  // Rows: Sync, Sort, the articles, Archived, All files.
   static constexpr int FIRST_ARTICLE_ROW = 2;
+  static constexpr int TRAILING_ROWS = 2;
 
   int listCount() const override { return static_cast<int>(rows.size()); }
   void buildScreen(UiScreen& screen) override;
@@ -75,7 +77,7 @@ class ArticlesActivity final : public UiListActivity {
   void onBackButton() override;
   const char* headerTitle() const override { return "Articles"; }
 #if FREEINK_CAP_TOUCH
-  bool canSwipeDelete(int index) const override { return index >= FIRST_ARTICLE_ROW && index < listCount() - 1; }
+  bool canSwipeDelete(int index) const override { return index >= FIRST_ARTICLE_ROW && index < listCount() - TRAILING_ROWS; }
   void swipeDelete(int index) override;
   freeink::ui::BitmapRef swipeDeleteIcon() const override;
 #endif

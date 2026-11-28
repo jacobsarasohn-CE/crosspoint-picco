@@ -240,6 +240,10 @@ ClipSelectionActivity::Selection lookupReturnSelectionFor(const ClippingResult& 
 
 }  // namespace
 
+const char* readFolderPath() { return READ_FOLDER; }
+
+bool isReadFolderPath(const std::string& path) { return isInReadFolder(path); }
+
 std::string archiveBookToReadFolder(const std::string& srcPath) {
   if (isInReadFolder(srcPath) || !Storage.exists(srcPath.c_str())) return {};
   const std::string dstPath = buildReadFolderDestination(srcPath);

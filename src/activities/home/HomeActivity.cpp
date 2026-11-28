@@ -23,6 +23,7 @@
 #include "MappedInputManager.h"
 #include "OpdsServerStore.h"
 #include "RecentBooksStore.h"
+#include "activities/reader/ReadFolder.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/BookProgress.h"
@@ -51,6 +52,12 @@ void HomeActivity::loadRecentBooks(int maxBooks) {
 
     // Skip if file no longer exists
     if (RecentBooksStore::isMissing(book)) {
+      continue;
+    }
+
+    // Picco build: a book in the Read folder is finished or archived, so Home
+    // does not offer it again.
+    if (isReadFolderPath(book.path)) {
       continue;
     }
 

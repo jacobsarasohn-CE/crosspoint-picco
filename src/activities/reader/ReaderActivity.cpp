@@ -215,6 +215,9 @@ bool ReaderActivity::handleEndOfBookMenu(const bool suppressConfirmRelease) {
     case EndOfBookOptions::Action::GoHome:
       leaveBook();
       return true;
+    case EndOfBookOptions::Action::Archive:
+      archiveAndLeave();
+      return true;
     case EndOfBookOptions::Action::LastPage:
       onReturnFromEndOfBook();
       requestUpdate();

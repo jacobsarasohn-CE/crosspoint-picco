@@ -24,6 +24,7 @@ Base: tag `2.1.0rc` (commit `d2270389`). Compare with
 | Leaving an article returns to Articles | `ReaderActivity::leaveBook` |
 | The restart after a Wi-Fi session lands on Articles or the reader | `CatalogActivity::exitTarget`, `silentRestartToArticles` in `src/main.cpp` |
 | The clock uses Los Angeles time until a zone is picked in Settings | `UNSET_INDEX` in `src/util/Timezones.cpp` |
+| The end screen of an article leads with **Archive this article** | `EndOfBookOptions` (`archiveRow`), `ReaderActivity::archiveAndLeave`, `EpubReaderActivity::archiveOnExit` |
 | Books can be moved to the Read folder from outside the reader | `src/activities/reader/ReadFolder.h`, end of the anonymous namespace in `EpubReaderActivity.cpp` |
 
 ## How the Articles feature works
@@ -102,6 +103,13 @@ book moves to the Read folder, then the firmware emits the same event with
 both percentages at 100. Events queue on the SD card and are sent the next
 time the device is online.
 
+The screen after an article's last page leads with **Archive this article**.
+It moves the book to the Read folder as the reader closes, whatever the
+"move finished books" setting says, and returns to the Articles list. Leaving
+from that screen already tells the plugin the article was finished. Under it
+sit the stock suggestions and **Back to Articles**, which leaves the file in
+the list.
+
 **Restarts.** CrossPoint restarts the chip after a catalog's Wi-Fi session to
 defragment the heap, and stock code always lands on Home. `exitTarget` picks
 the landing screen: Articles after a sync, the reader after tap-to-read.
@@ -159,6 +167,8 @@ There are no automated tests for these changes. Check on the device:
 5. Swiping a row shows the archive box; tapping it removes the row, and the
    article is in Instapaper's archive after the next sync.
 6. Finish an article offline, then sync: it must not come back.
+   On its end screen, Archive this article returns to Articles with the row
+   gone.
 7. Plugins > Articles for Instapaper > Home > an article > Fetch shows "Tap to
    read", and a tap opens it.
 

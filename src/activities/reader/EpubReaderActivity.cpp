@@ -270,7 +270,7 @@ EpubReaderActivity::~EpubReaderActivity() {
 #if CROSSPOINT_VECTOR_FONTS
   bookFontSystem.close();  // holds a reference to epub
 #endif
-  if (pendingReadFolderMove && epub) {
+  if ((pendingReadFolderMove || archiveOnExit) && epub) {
     const std::string srcPath = epub->getPath();
     const std::string oldCachePath = epub->getCachePath();
     const std::string dstPath = buildReadFolderDestination(srcPath);
@@ -1712,6 +1712,11 @@ bool EpubReaderActivity::remoteShortcut(const bool readerMenu) {
 }
 
 bool EpubReaderActivity::isAtEndOfBook() const { return epub && currentSpineIndex >= epub->getSpineItemsCount(); }
+
+void EpubReaderActivity::archiveAndLeave() {
+  archiveOnExit = epub && !isInReadFolder(epub->getPath());
+  leaveBook();
+}
 
 void EpubReaderActivity::onReturnFromEndOfBook() {
   if (epub && epub->getSpineItemsCount() > 0) {

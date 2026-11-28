@@ -62,6 +62,8 @@ class ReaderActivity : public Activity {
   bool handleBackNavigation();
   // Home for a book; the Articles list for an article opened from it.
   void leaveBook();
+  // The end screen's archive row: leave, and move the book to the Read folder.
+  virtual void archiveAndLeave() { leaveBook(); }
   /** True while the end-of-book suggestion menu is on screen and owning input. */
   bool endOfBookMenuActive() const;
   /** True while a toolbar, panel or menu over the page owns the device keys: a remote turn is refused. */

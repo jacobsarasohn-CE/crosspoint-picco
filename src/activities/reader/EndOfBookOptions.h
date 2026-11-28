@@ -15,7 +15,7 @@ class MappedInputManager;
 // plain-title look and behavior.
 class EndOfBookOptions : private UiAppHost {
  public:
-  enum class Action { None, Redraw, OpenBook, GoHome, LastPage };
+  enum class Action { None, Redraw, OpenBook, GoHome, LastPage, Archive };
 
   static constexpr size_t MAX_SUGGESTIONS = 3;
 
@@ -62,7 +62,13 @@ class EndOfBookOptions : private UiAppHost {
   // buildListScreen(): names.size() is capped at MAX_SUGGESTIONS and never
   // changes afterward, so a fixed-capacity array avoids any heap allocation
   // for the row list, both at load time and every subsequent repaint.
-  static constexpr size_t MAX_ROWS = MAX_SUGGESTIONS + 1;  // + the trailing "Home" row
+  // + the trailing "Home" row, + an article's leading "Archive this article" row
+  static constexpr size_t MAX_ROWS = MAX_SUGGESTIONS + 2;
+  // An article ends on a menu that leads with an archive row, with or without
+  // suggestions. Set in loadOnce(), published by isLoaded like names.
+  bool archiveRow = false;
+  // The action a tap or Confirm on this row asks for.
+  Action rowAction(int row, std::string* openPath) const;
   std::string rowLabels[MAX_ROWS];
   freeink::ui::ListItem rowItems[MAX_ROWS]{};
   size_t rowCount = 0;

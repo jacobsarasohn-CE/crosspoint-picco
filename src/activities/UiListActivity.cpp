@@ -62,12 +62,14 @@ void UiListActivity::closeSwipeDelete() {
   if (revealedIndex.exchange(-1) >= 0) requestUpdate();
 }
 
+fui::BitmapRef UiListActivity::swipeDeleteIcon() const { return fui::bitmapFromIcon(icon_trash_2_24); }
+
 void UiListActivity::configureSwipeDelete(UiScreen& screen, fui::ListProps& props) {
   const int row = revealedIndex.load();
   if (row < 0 || row >= listCount() || !canSwipeDelete(row)) return;
   swipeReveal.index = static_cast<int16_t>(row);
   swipeReveal.action = ACTION_SWIPE_DELETE;
-  swipeReveal.icon = fui::bitmapFromIcon(icon_trash_2_24);
+  swipeReveal.icon = swipeDeleteIcon();
   swipeReveal.width = static_cast<int16_t>(screen.theme().rowHeight + screen.theme().spaceSm * 2);
   props.reveal = &swipeReveal;
 }

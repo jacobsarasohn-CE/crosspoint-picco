@@ -50,6 +50,8 @@ class UiListActivity : public Activity, protected UiAppHost {
   virtual bool canSwipeDelete(int index) const { return false; }
   virtual void swipeDelete(int index) {}
   void configureSwipeDelete(UiScreen& screen, freeink::ui::ListProps& props);
+  // Icon on the action a swipe reveals. Default: a trash can.
+  virtual freeink::ui::BitmapRef swipeDeleteIcon() const;
   void closeSwipeDelete();
 #endif
   // The selection/viewport state the loop, sync, and row dispatch operate on.

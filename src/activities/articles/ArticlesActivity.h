@@ -55,6 +55,7 @@ class ArticlesActivity final : public UiListActivity {
 #if FREEINK_CAP_TOUCH
   bool canSwipeDelete(int index) const override { return index >= 1 && index < listCount() - 1; }
   void swipeDelete(int index) override;
+  freeink::ui::BitmapRef swipeDeleteIcon() const override;
 #endif
 
   void loadArticles();

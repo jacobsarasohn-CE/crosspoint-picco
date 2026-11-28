@@ -1,6 +1,7 @@
 #include "ArticlesActivity.h"
 
 #include <ArduinoJson.h>
+#include <FreeInkUIIcon.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
@@ -18,6 +19,7 @@
 #include "activities/RenderLock.h"
 #include "activities/reader/ReadFolder.h"
 #include "components/UITheme.h"
+#include "components/icons/archive24.h"
 #include "util/BookProgress.h"
 #include "util/PluginEvents.h"
 
@@ -235,6 +237,8 @@ void ArticlesActivity::activateIndex(const int index) {
 }
 
 #if FREEINK_CAP_TOUCH
+fui::BitmapRef ArticlesActivity::swipeDeleteIcon() const { return fui::bitmapFromIcon(icon_archive_24); }
+
 // Swiping an article away archives it: the book moves to the Read folder and
 // the plugin is told it was finished, which archives it in Instapaper the
 // next time the reader is online.

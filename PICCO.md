@@ -17,7 +17,7 @@ Base: tag `2.1.0rc` (commit `d2270389`). Compare with
 | Change | Where |
 | --- | --- |
 | Home shows **Articles** with a newspaper icon in the Browse files slot when the article plugin or folder exists | `src/activities/home/HomeActivity.*`, `src/components/icons/newspaper.h`, `src/components/themes/lyra/LyraTheme.cpp`, `src/components/themes/BaseTheme.h` |
-| The Articles screen: Sync row, Continue reading and Unread sections, author, reading time, progress, All files row | `src/activities/articles/ArticlesActivity.*` |
+| The Articles screen: Sync row, Sort row, Continue reading and Unread sections, author, reading time, progress, All files row | `src/activities/articles/ArticlesActivity.*` |
 | Swipe an article to archive it, with an archive-box icon | `ArticlesActivity::swipeDelete`, `src/components/icons/archive24.h`, `UiListActivity::swipeDeleteIcon` |
 | Sync: the plugin catalog runs without its pickers and downloads missing articles | `PluginCatalogActivity::beginSync`, `syncAll`, `collectMissing`, `archiveUnlisted` |
 | Tap after a plugin download opens the book | `PluginCatalogActivity::handleCustomInput` (DONE state) |
@@ -28,14 +28,20 @@ Base: tag `2.1.0rc` (commit `d2270389`). Compare with
 ## How the Articles feature works
 
 **Storage.** The Instapaper plugin saves one EPUB per article to `/Instapaper`
-with a sidecar `<book>.meta.json`. The firmware adds two keys to that sidecar at
-download: `catalog_author` and `catalog_minutes`. Articles downloaded before
-those keys existed get `catalog_minutes` filled in the first time the list
-loads.
+with a sidecar `<book>.meta.json`. The firmware adds three keys to that sidecar
+at download: `catalog_author`, `catalog_minutes` and `catalog_saved` (the unix
+time Instapaper says the article was saved). Articles downloaded before those
+keys existed get `catalog_minutes` filled in the first time the list loads and
+`catalog_saved` at the next sync.
 
 **The list.** `ArticlesActivity` reads the folder, each sidecar and each saved
 reading position when it opens. It needs no network. Started articles sort
-first, then unread, newest first inside each group. The selected row is kept
+first, newest first. The unread follow in the order the **Sort** row shows:
+newest saved first, or oldest saved first. Tapping Sort flips it, and the
+choice is kept in `/.crosspoint/articles_sort.json`. The order comes from
+`catalog_saved`. The file's own date is only the download time, and several
+batches of ten can land out of order, so an article no sync has dated yet
+sorts as the oldest. The selected row is kept
 in a file-level variable so returning from an article lands on the same row.
 
 **Reading time.** `ArticlesActivity::readingMinutes` reads the uncompressed
@@ -54,7 +60,14 @@ every page of the list:
 - articles whose file is already in the Read folder are skipped, because
   their archive request may still be queued;
 - the rest are counted for the "more to get" line;
-- every listed id is collected for the tidy step.
+- every listed id is collected for the tidy step;
+- every listed article already on the device gets its `catalog_saved` written
+  or corrected, so saving an article again moves it up.
+
+The saved time is Instapaper's `time` field (`SAVED_FIELD` in
+`ArticlesActivity.h`). The list parser has six field slots and all are taken,
+so in sync mode it is read through the bundle-base slot, which only bundle
+catalogs use.
 
 After the downloads, `archiveUnlisted` moves articles that are on the device
 but no longer in the list to the Read folder. It runs only when the list was
@@ -121,6 +134,8 @@ There are no automated tests for these changes. Check on the device:
 
 1. Home shows Articles with the newspaper icon.
 2. Articles opens without Wi-Fi and lists articles with author and minutes.
+   After one sync, tapping Sort flips the unread between newest and oldest
+   saved, and the choice survives a restart.
 3. Tapping an article opens it; leaving it returns to the same row.
 4. Sync connects, shows `n / 10`, ends on "Sync complete", and a tap returns
    to Articles with the new rows.

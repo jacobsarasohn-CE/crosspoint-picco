@@ -25,7 +25,13 @@ void CatalogActivity::onExit() {
   if (WiFi.getMode() != WIFI_MODE_NULL) {
     WiFi.disconnect(false);
     delay(30);
-    silentRestart();
+    if (exitTarget == ExitTarget::Reader) {
+      silentRestartToReader();
+    } else if (exitTarget == ExitTarget::Articles) {
+      silentRestartToArticles();
+    } else {
+      silentRestart();
+    }
   }
 }
 

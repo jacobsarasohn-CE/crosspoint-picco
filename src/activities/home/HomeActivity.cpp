@@ -27,9 +27,6 @@
 #include "fontIds.h"
 #include "util/BookProgress.h"
 
-// Where the Instapaper plugin saves articles (its device.json dest_dir).
-static constexpr const char* ARTICLES_DIR = "/Instapaper";
-
 int HomeActivity::getMenuItemCount() const {
   int count = 4;  // File Browser, Library, File transfer, Settings
   if (!recentBooks.empty()) {
@@ -241,7 +238,7 @@ void HomeActivity::onEnter() {
   // even when no SD plugins are installed yet so Plugin Hub can be installed
   // from inside the Plugins screen (or users can sideload plugins manually).
   hasPlugins = SETTINGS.pluginsEnabled != 0;
-  hasArticles = Storage.exists(ARTICLES_DIR);
+  hasArticles = ArticlesActivity::available();
 
   const auto& metrics = UITheme::getInstance().getMetrics();
   if (UITheme::getInstance().hasCoverGridHome()) {
@@ -599,7 +596,13 @@ void HomeActivity::render(RenderLock&&) {
 
 void HomeActivity::onRecentBookSelected(const std::string& path) { activityManager.goToReader(path); }
 
-void HomeActivity::onFileBrowserOpen() { activityManager.goToFileBrowser(hasArticles ? ARTICLES_DIR : ""); }
+void HomeActivity::onFileBrowserOpen() {
+  if (hasArticles) {
+    activityManager.goToArticles();
+  } else {
+    activityManager.goToFileBrowser();
+  }
+}
 
 void HomeActivity::onLibraryOpen() { activityManager.goToLibrary(); }
 

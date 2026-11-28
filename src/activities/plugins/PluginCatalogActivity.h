@@ -38,7 +38,10 @@ class PluginCatalogActivity final : public CatalogActivity {
  public:
   // rootMode returns Home instead of popping to Settings.
   // Out-of-line construction/destruction needs the complete SecureHttpClient type.
-  explicit PluginCatalogActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool rootMode = false);
+  // A non-empty syncPlugin skips the pickers: that plugin's first list is
+  // fetched and the books not yet on the SD card are downloaded.
+  explicit PluginCatalogActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool rootMode = false,
+                                 std::string syncPlugin = {});
   ~PluginCatalogActivity() override;
 
   void onEnter() override;
@@ -145,6 +148,16 @@ class PluginCatalogActivity final : public CatalogActivity {
   bool ignoreHubInstallerBackRelease = false;
   OptionPopup pluginHubPopup;
   bool rootMode = false;
+  std::string syncPlugin;  // plugin folder name in sync mode, else empty
+  // Books one sync downloads at most, so a long queue arrives in batches.
+  static constexpr size_t SYNC_MAX = 8;
+  bool syncMode() const { return !syncPlugin.empty(); }
+  void beginSync();
+  void syncAll();
+  // Take the listed books that are not on the SD card yet, up to SYNC_MAX.
+  void collectMissing(std::vector<Item>& pending);
+  // On-SD path downloadBook() would give this item; "" when it has none.
+  std::string bookDestPath(const Item& item) const;
   std::string pickerReturnName;  // plugin identity to reselect after leaving a catalog
   std::string downloadFailure;   // shown after "Download failed", e.g. "HTTP 404"
   std::string lastDownloadedBook;  // set when the last download is a readable book; Confirm opens it

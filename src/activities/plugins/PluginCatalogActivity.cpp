@@ -25,6 +25,7 @@
 #include <type_traits>
 
 #include "CrossPointSettings.h"
+#include "CrossPointState.h"
 #include "MappedInputManager.h"
 #include "activities/reader/DictionaryDefinitionActivity.h"  // plain-text README viewer
 #include "activities/settings/PluginHubInstallActivity.h"
@@ -570,8 +571,10 @@ std::string PluginCatalogActivity::downloadDir() const {
 }
 
 PluginCatalogActivity::PluginCatalogActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                                             const bool rootMode)
-    : CatalogActivity("PluginCatalog", renderer, mappedInput, /*wantsTouchLongPress=*/true), rootMode(rootMode) {}
+                                             const bool rootMode, std::string syncPlugin)
+    : CatalogActivity("PluginCatalog", renderer, mappedInput, /*wantsTouchLongPress=*/true),
+      rootMode(rootMode),
+      syncPlugin(std::move(syncPlugin)) {}
 
 PluginCatalogActivity::~PluginCatalogActivity() = default;
 
@@ -581,7 +584,97 @@ int PluginCatalogActivity::apiRequest(const pluginhttp::RequestSpec& req, String
 
 void PluginCatalogActivity::onEnter() {
   CatalogActivity::onEnter();
-  enterPluginPicker();
+  if (syncMode()) {
+    beginSync();
+  } else {
+    enterPluginPicker();
+  }
+}
+
+void PluginCatalogActivity::beginSync() {
+  exitTarget = ExitTarget::Articles;
+  catalogTitle = "Articles";
+  for (const auto& plugin : discoverPlugins()) {
+    if (plugin.name != syncPlugin || plugin.manifestPath.empty()) continue;
+    manifestPath = plugin.manifestPath;
+    enterCatalog();
+    return;
+  }
+  fail(StrId::STR_PLUGIN_MANIFEST_INVALID);
+}
+
+std::string PluginCatalogActivity::bookDestPath(const Item& item) const {
+  const std::string filename =
+      StringUtils::sanitizeFilenamePreservingExtension(substituted(manifest.filenameTpl, &item));
+  if (filename.empty()) return {};
+  return downloadDir() + "/" + filename;
+}
+
+void PluginCatalogActivity::collectMissing(std::vector<Item>& pending) {
+  for (auto& item : items) {
+    if (pending.size() >= SYNC_MAX) return;
+    if (item.isDir) continue;
+    const std::string dest = bookDestPath(item);
+    if (dest.empty() || Storage.exists(dest.c_str())) continue;
+    pending.push_back(std::move(item));
+  }
+}
+
+void PluginCatalogActivity::syncAll() {
+  // Walk the list until a full batch of missing books is found or it ends.
+  static constexpr int MAX_PAGES = 13;
+  std::vector<Item> pending;
+  pending.reserve(SYNC_MAX);
+  for (;;) {
+    {
+      RenderLock lock;
+      collectMissing(pending);
+      releaseRows();
+      std::vector<fui::ListItem>().swap(rowItems);
+      std::vector<Item>().swap(items);
+    }
+    if (pending.size() >= SYNC_MAX || !hasMore || page >= MAX_PAGES) break;
+    ++page;
+    // A server-paged list needs the next request; a static one is re-read
+    // from the saved response. Both report their own failure.
+    const bool serverPaged = browsePaging() != plugincatalogpaging::Paging::Static;
+    if ((serverPaged && !fetchBrowseResponse()) || !parseBrowseResponse()) return;
+  }
+
+  session.reset();  // free browse TLS before the file GETs
+  size_t saved = 0;
+  auto result = HttpDownloader::OK;
+  for (size_t i = 0; i < pending.size(); ++i) {
+    char prefix[24];
+    snprintf(prefix, sizeof(prefix), "%u / %u   ", static_cast<unsigned>(i + 1), static_cast<unsigned>(pending.size()));
+    {
+      RenderLock lock;
+      beginDownload(prefix + pending[i].title);
+    }
+    requestUpdateAndWait();
+    downloadFailure.clear();
+    result = downloadBook(pending[i]);
+    if (result != HttpDownloader::OK) break;
+    ++saved;
+  }
+  lastDownloadedBook.clear();  // the summary screen returns to Articles, it opens no book
+
+  if (saved == 0 && result != HttpDownloader::OK && result != HttpDownloader::ABORTED) {
+    finishDownload(result, downloadFailure);
+    return;
+  }
+  char summary[40];
+  if (saved == 0) {
+    snprintf(summary, sizeof(summary), "No new articles");
+  } else {
+    snprintf(summary, sizeof(summary), saved == 1 ? "%u new article" : "%u new articles", static_cast<unsigned>(saved));
+  }
+  {
+    RenderLock lock;
+    statusMessage = summary;
+    state = State::DONE;
+  }
+  requestUpdate();
 }
 
 void PluginCatalogActivity::enterPluginPicker() {
@@ -803,7 +896,7 @@ void PluginCatalogActivity::startBrowse() {
   }
   // Browse lists apply to JSON catalogs; XML lists navigate by folder instead.
   if (wantsListPicker()) {
-    if (manifest.browseLists.size() == 1) {
+    if (syncMode() || manifest.browseLists.size() == 1) {
       openList(0);  // a one-entry picker is just an extra click
       return;
     }
@@ -963,6 +1056,10 @@ void PluginCatalogActivity::fetchPage(const int newPage) {
   if (!manifest.isXmlList()) page = newPage;
   if (!fetchBrowseResponse() || !parseBrowseResponse()) return;
   nav.reset();
+  if (syncMode()) {
+    syncAll();
+    return;
+  }
   state = State::BROWSING;
   requestUpdate();
 }
@@ -1502,6 +1599,15 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBook(const Item& it
       std::string body = substituted(manifest.sidecarBody, &item);
       substituteAll(body, "{md5}", md5);
       substituteAll(body, "{dest}", dest);
+      // Keep the listed author beside the book; the Articles list shows it.
+      if (!item.author.empty()) {
+        JsonDocument meta;
+        if (deserializeJson(meta, body) == DeserializationError::Ok && meta.is<JsonObject>()) {
+          meta["catalog_author"] = item.author;
+          body.clear();
+          serializeJson(meta, body);
+        }
+      }
       if (!Storage.writeFile(path.c_str(), String(body.c_str())))
         LOG_ERR("PCAT", "Sidecar write failed: %s", path.c_str());
     }
@@ -1568,12 +1674,23 @@ bool PluginCatalogActivity::handleCustomInput() {
     int ty = 0;
     const bool back = mappedInput.wasReleased(MappedInputManager::Button::Back);
     const bool confirm = mappedInput.wasReleased(MappedInputManager::Button::Confirm) || mappedInput.wasScreenTapped(tx, ty);
+    if (syncMode()) {
+      if (confirm || back) {
+        app.clearTapFlash();
+        activityManager.goToArticles();
+      }
+      return true;
+    }
     // A downloaded book opens on Confirm or a tap; Back returns to the list.
     if (confirm && !back && !lastDownloadedBook.empty()) {
-      const std::string book = std::move(lastDownloadedBook);
+      // The Wi-Fi teardown in onExit() restarts the device; the restart
+      // resumes the open book recorded here.
+      APP_STATE.openEpubPath = std::move(lastDownloadedBook);
       lastDownloadedBook.clear();
+      APP_STATE.saveToFile();
+      exitTarget = ExitTarget::Reader;
       app.clearTapFlash();
-      activityManager.goToReader(book);
+      activityManager.goToReader(APP_STATE.openEpubPath);
       return true;
     }
     if (confirm || back) {
@@ -1605,6 +1722,10 @@ void PluginCatalogActivity::retryBrowse() {
 // handleButtons. The catalog states route their Back through exitCatalog()
 // instead, landing back on the picker.
 void PluginCatalogActivity::onBackButton() {
+  if (syncMode()) {
+    activityManager.goToArticles();
+    return;
+  }
   if (state == State::ERROR || state == State::CHECK_WIFI || state == State::LOADING) {
     exitCatalog();
     return;
@@ -1905,7 +2026,7 @@ void PluginCatalogActivity::buildScreen(UiScreen& screen) {
       buildAuthScreen(screen);
       return;
     case State::DONE:
-      catalogCenteredBlock(screen, {{tr(STR_DOWNLOAD_COMPLETE), true},
+      catalogCenteredBlock(screen, {{syncMode() ? "Sync complete" : tr(STR_DOWNLOAD_COMPLETE), true},
                                     {lastDownloadedBook.empty() ? statusMessage.c_str() : "Tap to read"}});
       return;
     case State::NO_TOKEN:

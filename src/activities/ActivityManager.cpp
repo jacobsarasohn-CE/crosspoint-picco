@@ -28,6 +28,7 @@
 #include "network/CrossPointWebServerActivity.h"
 #include "network/UsbDriveActivity.h"
 #include "plugins/PluginCatalogActivity.h"
+#include "articles/ArticlesActivity.h"
 #include "reader/ReaderActivity.h"
 #include "reader/RemoteTurnGate.h"
 #include "settings/OpdsServerListActivity.h"
@@ -335,6 +336,20 @@ void ActivityManager::goToBrowser() {
 
 void ActivityManager::goToPlugins() {
   replaceActivity(std::make_unique<PluginCatalogActivity>(renderer, mappedInput, /*rootMode=*/true));
+}
+
+void ActivityManager::goToArticles() {
+  auto activity = makeUniqueNoThrow<ArticlesActivity>(renderer, mappedInput);
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: articles activity");
+    return;
+  }
+  replaceActivity(std::move(activity));
+}
+
+void ActivityManager::goToArticleSync() {
+  replaceActivity(
+      std::make_unique<PluginCatalogActivity>(renderer, mappedInput, /*rootMode=*/true, ArticlesActivity::PLUGIN));
 }
 
 void ActivityManager::goToReader(std::string path, const bool allowFastInitialRefresh) {

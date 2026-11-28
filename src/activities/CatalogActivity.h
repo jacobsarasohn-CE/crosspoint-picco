@@ -33,6 +33,9 @@ class CatalogActivity : public UiListActivity {
   static constexpr freeink::ui::ActionId ACTION_CANCEL = ACTION_USER + 1;
 
   State state = State::LOADING;
+  // Where the heap-defrag restart in onExit() lands after a Wi-Fi session.
+  enum class ExitTarget { Home, Reader, Articles };
+  ExitTarget exitTarget = ExitTarget::Home;
   std::string errorMessage, statusMessage;
   size_t downloadProgress = 0, downloadTotal = 0;
   bool cancelDownload = false;

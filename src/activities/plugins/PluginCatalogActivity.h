@@ -147,6 +147,7 @@ class PluginCatalogActivity final : public CatalogActivity {
   bool rootMode = false;
   std::string pickerReturnName;  // plugin identity to reselect after leaving a catalog
   std::string downloadFailure;   // shown after "Download failed", e.g. "HTTP 404"
+  std::string lastDownloadedBook;  // set when the last download is a readable book; Confirm opens it
   std::vector<Item> items;
   // Row buffer over items/browseLists plus the synthetic pager rows; rebuilt
   // lazily on the render task whenever rowsDirty (items or state changed).

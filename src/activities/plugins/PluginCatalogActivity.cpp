@@ -1320,6 +1320,7 @@ void PluginCatalogActivity::downloadFinished(const bool cancelled) {
 }
 
 HttpDownloader::DownloadError PluginCatalogActivity::downloadBundle(const Item& item) {
+  lastDownloadedBook.clear();
   session.reset();
   const std::string subdir = substituted(manifest.bundleSubdir, &item);
   // Reject traversal, the current-directory alias, and ambiguous backslash separators.
@@ -1405,6 +1406,7 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBundle(const Item& 
 }
 
 HttpDownloader::DownloadError PluginCatalogActivity::downloadBook(const Item& item) {
+  lastDownloadedBook.clear();
   // Resolve the file URL: either the template itself, or one API hop away.
   std::string fileUrl;
   // The file GET carries the download headers unless url_path answered with a
@@ -1506,6 +1508,7 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBook(const Item& it
   }
 
   emitBookDownloaded(manifestPath, dest, item.title);
+  if (library::isLibraryBookFile(dest)) lastDownloadedBook = dest;
   return HttpDownloader::OK;
 }
 
@@ -1563,8 +1566,17 @@ bool PluginCatalogActivity::handleCustomInput() {
   if (state == State::DONE) {
     int tx = 0;
     int ty = 0;
-    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) ||
-        mappedInput.wasReleased(MappedInputManager::Button::Back) || mappedInput.wasScreenTapped(tx, ty)) {
+    const bool back = mappedInput.wasReleased(MappedInputManager::Button::Back);
+    const bool confirm = mappedInput.wasReleased(MappedInputManager::Button::Confirm) || mappedInput.wasScreenTapped(tx, ty);
+    // A downloaded book opens on Confirm or a tap; Back returns to the list.
+    if (confirm && !back && !lastDownloadedBook.empty()) {
+      const std::string book = std::move(lastDownloadedBook);
+      lastDownloadedBook.clear();
+      app.clearTapFlash();
+      activityManager.goToReader(book);
+      return true;
+    }
+    if (confirm || back) {
       // The just-finished download may have installed/updated a plugin; refresh
       // the install badges so the row no longer reads "Update".
       computeInstallStatus();
@@ -1893,7 +1905,8 @@ void PluginCatalogActivity::buildScreen(UiScreen& screen) {
       buildAuthScreen(screen);
       return;
     case State::DONE:
-      catalogCenteredBlock(screen, {{tr(STR_DOWNLOAD_COMPLETE), true}, {statusMessage.c_str()}});
+      catalogCenteredBlock(screen, {{tr(STR_DOWNLOAD_COMPLETE), true},
+                                    {lastDownloadedBook.empty() ? statusMessage.c_str() : "Tap to read"}});
       return;
     case State::NO_TOKEN:
       catalogCenteredBlock(screen,

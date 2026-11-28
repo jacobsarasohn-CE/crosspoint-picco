@@ -27,6 +27,9 @@
 #include "fontIds.h"
 #include "util/BookProgress.h"
 
+// Where the Instapaper plugin saves articles (its device.json dest_dir).
+static constexpr const char* ARTICLES_DIR = "/Instapaper";
+
 int HomeActivity::getMenuItemCount() const {
   int count = 4;  // File Browser, Library, File transfer, Settings
   if (!recentBooks.empty()) {
@@ -238,6 +241,7 @@ void HomeActivity::onEnter() {
   // even when no SD plugins are installed yet so Plugin Hub can be installed
   // from inside the Plugins screen (or users can sideload plugins manually).
   hasPlugins = SETTINGS.pluginsEnabled != 0;
+  hasArticles = Storage.exists(ARTICLES_DIR);
 
   const auto& metrics = UITheme::getInstance().getMetrics();
   if (UITheme::getInstance().hasCoverGridHome()) {
@@ -553,7 +557,8 @@ void HomeActivity::render(RenderLock&&) {
                           std::bind(&HomeActivity::storeCoverBuffer, this), continueReadingProgress);
 
   // Build menu items dynamically
-  std::vector<const char*> menuItems = {tr(STR_BROWSE_FILES), tr(STR_LIBRARY), tr(STR_FILE_TRANSFER),
+  std::vector<const char*> menuItems = {hasArticles ? "Articles" : tr(STR_BROWSE_FILES), tr(STR_LIBRARY),
+                                        tr(STR_FILE_TRANSFER),
                                         tr(STR_SETTINGS_TITLE)};
   std::vector<UIIcon> menuIcons = {Folder, Library, Transfer, Settings};
 
@@ -594,7 +599,7 @@ void HomeActivity::render(RenderLock&&) {
 
 void HomeActivity::onRecentBookSelected(const std::string& path) { activityManager.goToReader(path); }
 
-void HomeActivity::onFileBrowserOpen() { activityManager.goToFileBrowser(); }
+void HomeActivity::onFileBrowserOpen() { activityManager.goToFileBrowser(hasArticles ? ARTICLES_DIR : ""); }
 
 void HomeActivity::onLibraryOpen() { activityManager.goToLibrary(); }
 
